@@ -38,6 +38,13 @@ npm run test:water
 
 To use an existing Chromium installation, pass the executable path after `npm run test:water --`. This test checks coverage on software WebGL. For the complete effect, launch Harbour dash and fly towards downtown in Clear and Rain. Check the reflection along the banks while rolling past the Islands. Measure frame times separately on target hardware.
 
+## Check the harbour in a browser
+
+1. Press **I** and hold **E** without steering. The first letter should leave the glider as the rings align. Press **O** while the letter is flying. The countdown and ferry should stop together.
+2. Drag to orbit, zoom in, hide the glider and choose **Save PNG**. Check that the image contains no interface. Press **O** to return and check that the delivery advances exactly once. Press **R** and check for a fresh 90 seconds and three letters to deliver.
+3. Press **L** to start the runway pass. Check the moving turboprop and switch to dusk for the runway lights. Use **0** to return to the Financial District and inspect nearby traffic. Repeat in the other quality setting with **Q**.
+4. On a phone, use the envelope button for deliveries and the pause menu for photo mode. Check that the steering buttons are clear of the delivery hint in both orientations.
+
 ## Publish changes
 
 Commit the source changes and rebuilt `Play.html` to `main`. From `Web` on a computer with Git push access to the repository's `origin`, run

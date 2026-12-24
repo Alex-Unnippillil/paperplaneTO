@@ -46,3 +46,6 @@ for(const [x,y,h,material] of [
 assert.ok(facadeSeed(0,0,40,.9)<.5);
 assert.ok(facadeSeed(0,0,80,.9)<.9);
 console.log('City landmark triangles',counts,'and six downtown tower finishes passed');
+assert.equal(facadeSeed(-670,-1232,13.3,.46),.527);
+assert.equal(facadeSeed(-901,-1291,15.2,.31),.513);
+assert.equal(facadeSeed(-1092,-915,11.2,.42),.21);

@@ -25,16 +25,32 @@ export const roadShader=`
     diffuseColor.rgb+=vec3(.46,.29,.12)*spot*night;
   }
   if(detail>.001){
-    float roughnessRoad=fb(vWorld.xy*2.3)*.19+fb(vWorld.xy*.16)*.24;
+    float pebble=fb(vWorld.xy*2.3);
+    float nearRoad=1.-smoothstep(.08,.32,max(aa,ab));
+    float roughnessRoad=pebble*.23+fb(vWorld.xy*.16)*.25;
+    float wear=mix(1.,.52+.48*smoothstep(.16,.58,pebble),nearRoad);
     float intersection=freeway?1.:smoothstep(6.,8.,along);
     float shoulder=1.-smoothstep(.38-aa,.38+aa,curb);
     float lane=freeway?3.75:(road>=15.?min(3.85,halfWidth*.47):halfWidth*.87);
     float tire=abs(abs(mod(across,lane)-lane*.5)-.74);
-    diffuseColor.rgb*=.84+roughnessRoad-.16*intersection*(1.-smoothstep(.04,.42+aa,tire));
+    diffuseColor.rgb*=.81+roughnessRoad-.16*intersection*(1.-smoothstep(.04,.42+aa,tire));
     if(!freeway){
       float joints=1.-smoothstep(.015,.04+ab,abs(mod(kind.z,2.)-1.));
       vec3 concrete=vec3(.30,.285,.26)*(.96-.22*joints);
       diffuseColor.rgb=mix(diffuseColor.rgb,concrete,shoulder*intersection*detail);
+      if(nearRoad>0.){
+       // Drain inlets and utility covers sit in the road surface. Blend
+       // narrow slots to their mean colour before they become subpixel.
+       float gutter=abs(mod(kind.z+sign(lateral)*6.,31.)-15.5);
+       float inlet=(1.-smoothstep(.46-ab,.46+ab,gutter))*(1.-smoothstep(.42-aa,.42+aa,curb));
+       float slot=smoothstep(.022,.04,abs(mod(gutter,.096)-.048));
+       vec3 iron=vec3(.038,.043,.048)*mix(1.,.28+slot*1.62,1.-smoothstep(.05,.12,ab));
+       diffuseColor.rgb=mix(diffuseColor.rgb,iron,inlet*intersection*nearRoad);
+       float cap=length(vec2(lateral-.91,mod(kind.z,47.)-26.));
+       float edge=max(aa,ab);
+       vec3 steel=vec3(.033,.035,.038)*(1.+2.*(1.-smoothstep(.012,.034+edge,abs(cap-.292))));
+       diffuseColor.rgb=mix(diffuseColor.rgb,steel,(1.-smoothstep(.36-edge,.36+edge,cap))*intersection*nearRoad);
+      }
     }
     float dash=1.-smoothstep(1.5-ab,1.5+ab,abs(mod(kind.z,9.)-4.5));
     float stripe=1.-smoothstep(.065-aa,.065+aa,abs(across-lane));
@@ -47,79 +63,142 @@ export const roadShader=`
       paint+=crossing*bars*smoothstep(.7,1.,curb);
       paint+=step(lateral*sign(roadLength*.5-kind.z),0.)*(1.-smoothstep(.18-ab,.18+ab,abs(along-12.4)));
     }
+    if(!freeway&&road>=15.&&roadLength>=58.){
+     // Facing oncoming traffic, a centre-lane straight-ahead arrow.
+     float axis=abs(across-lane*.5);
+     float tip=(lateral>0.?roadLength-kind.z:kind.z)-18.;
+     float stem=(1.-smoothstep(.125-aa,.125+aa,axis))*(1.-smoothstep(1.32-ab,1.32+ab,abs(tip-2.21)));
+     float head=(1.-smoothstep(1.23-ab,1.23+ab,tip))*smoothstep(-aa,aa,.45*tip-axis);
+     paint+=max(stem,head);
+    }
     paint+=outer+float(freeway)*centre*dash;
+    paint*=wear;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.75,.74,.676),min(1.,paint)*intersection*detail*.85);
-    if(!freeway&&road>10.)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.58,.065),centre*intersection*detail*.87);
+    if(!freeway&&road>10.)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.58,.065),centre*intersection*detail*wear*.87);
   }
 `;
 
-// One low polygon model per vehicle or light type. The body is tintable,
-// glass keeps its own colour, and only the lamp lenses are emissive at dusk.
+// The outer silhouette stays in one batch out to the horizon. At street
+// level a small second batch adds wheels and sub-metre fittings.
+// Local forward is +y. Coordinates are in metres.
 function model(kind){
  const p=[],rgb=[],trim=[],index=[],c=new T.Color();
+ const paint=1,lamp=2,glass=3,alloy=4,stop=5,cab=6,rack=7,door=8,bus=9,shade=10;
  function face(a,b,d,e,color,flag=0){
   c.setHex(color);
   const i=trim.length;
-  for(const v of [a,b,d,e]){p.push(...v);rgb.push(c.r,c.g,c.b);trim.push(flag)}
-  index.push(i,i+1,i+2,i,i+2,i+3);
+  for(const v of e?[a,b,d,e]:[a,b,d]){p.push(...v);rgb.push(c.r,c.g,c.b);trim.push(flag)}
+  index.push(i,i+1,i+2);if(e)index.push(i,i+2,i+3);
  }
- // Rectangular cross section loft, front towards +y.
- function loft([w,a,b,z],[u,d,e,h],color,flag=0,roof=color,topFlag=flag){
-  const x=[[-w,a,z],[w,a,z],[w,b,z],[-w,b,z]];
-  const y=[[-u,d,h],[u,d,h],[u,e,h],[-u,e,h]];
-  for(let i=0;i<4;i++)face(x[i],x[(i+1)%4],y[(i+1)%4],y[i],color,flag);
-  face(...y,roof,topFlag);
+ function join(a,b,color,flag){
+  for(let i=0;i<a.length;i++){
+   const j=(i+1)%a.length;
+   face(a[i],a[j],b[j],b[i],color,flag);
+  }
+ }
+ function cover(a,color,flag){
+  for(let i=1;i<a.length-1;i++)face(a[0],a[i],a[i+1],null,color,flag);
+ }
+ function ring(w,a,b,z,r=0){
+  return r?[[-w+r,a,z],[w-r,a,z],[w,a+r,z],[w,b-r,z],[w-r,b,z],[-w+r,b,z],[-w,b-r,z],[-w,a+r,z]]:
+   [[-w,a,z],[w,a,z],[w,b,z],[-w,b,z]];
+ }
+ function loft(a,b,color,flag=0,roof=color,topFlag=flag){
+  const upper=ring(...b);join(ring(...a),upper,color,flag);
+  cover(upper,roof,topFlag);
+ }
+ function end(y,l,r,a,b,color,flag){
+  face([l,y,a],[r,y,a],[r,y,b],[l,y,b],color,flag);
+ }
+ function side(x,l,r,a,b,color,flag){
+  face([x,l,a],[x,r,a],[x,r,b],[x,l,b],color,flag);
+ }
+ function box(x,y,z,w,l,h,color,flag){
+  const q=ring(w*.5,y-l*.5,y+l*.5,z).map(([a,b,c])=>[a+x,b,c]);
+  const s=q.map(([a,b,c])=>[a,b,c+h]);join(q,s,color,flag);cover(s,color,flag);
+ }
+ function wheel(s,x,y,r){
+  const count=12,z=r+.022;
+  // A narrow tread, sidewall and recessed alloy hub. The hidden cap
+  // faces into the chassis and can be omitted on all four wheels.
+  const rim=(a,t)=>Array.from({length:count},(_,i)=>{
+   const u=i*2*Math.PI/count;
+   return [s*a,y+t*Math.sin(u),z+t*Math.cos(u)];
+  });
+  const outer=rim(x,r),hub=rim(x+.005,r*.61);
+  join(rim(x-.23,r),outer,0x15191c);
+  join(outer,hub,0x23262a);cover(hub,0xa5abb4,alloy);
  }
  if(kind==='bus'){
-  // A local red-and-white low-floor transit bus. No operator logos or
-  // route numbers. The same street material shades all three batches.
-  const floor=[1.14,-5.76,5.76,.24],belt=[1.25,-5.89,5.89,1.05];
-  const bottom=[1.25,-5.89,5.89,1.20],top=[1.24,-5.89,5.76,2.73];
-  loft(floor,belt,0xc62329);loft(belt,bottom,0xf3ede3);
-  loft(bottom,top,0x183245);
-  loft(top,[1.21,-5.79,5.7,2.91],0xd73028,0,0xf1e7de);
-  loft([.91,-4,1.2,2.92],[.83,-3.8,1.,3.2],0xafaead);
-  for(const side of [-1,1]){
-   const x=side*1.26;
-   for(let y=-5.81;y<5.85;y+=1.44){
-    const width=y< -5.8?.52:.075;
-    face([x,y,1.18],[x,y+width,1.18],[x,y+width,2.76],[x,y,2.76],0x161c25);
-   }
-   for(const y of [-3.4,3.41]){
-    face([x,y-.48,.02],[x,y+.48,.02],[x,y+.48,.79],[x,y-.48,.79],0x18202b);
-    const rim=side*1.275;
-    face([rim,y-.25,.15],[rim,y+.25,.15],[rim,y+.25,.64],[rim,y-.25,.64],0x9fabb2);
-   }
-   for(const dir of [-1,1]){
-    const y=5.91*dir;
-    face([side*.83,y,.61],[side*1.15,y,.61],[side*1.15,y,.85],[side*.83,y,.85],dir>0?0xffefcd:0xff2d21,2);
-   }
+  const floor=ring(1.14,-5.76,5.76,.23,.19),belt=ring(1.25,-5.89,5.89,1.05,.19);
+  const bottom=ring(1.25,-5.89,5.89,1.20,.19),top=ring(1.24,-5.89,5.76,2.73,.19);
+  const roof=ring(1.21,-5.79,5.7,2.91,.19);
+  join(floor,belt,0xc62329,bus);join(belt,bottom,0xf3ede3);
+  join(bottom,top,0x183245,glass);
+  join(top,roof,0xd73028);cover(roof,0xf1e7de);
+  loft([.91,-4.85,-2.02,2.91],[.83,-4.68,-2.2,3.21],0x999da2);
+  loft([.91,-1.72,1.32,2.91],[.78,-1.51,1.18,3.25],0xc9c9c6);
+  for(let y=-4.52;y< -2.28;y+=.23)face(...ring(.7,y,y+.125,3.23),0x484d51);
+  for(const s of [-1,1]){
+   const x=s*1.26;
+   for(let y=-5.68;y<5.56;y+=1.4)side(x,y,y+.09,1.2,2.73,0x10151c);
+   for(const y of [-3.4,3.4])wheel(s,1.284,y,.47);
+   end(5.91,s*.78,s*1.07,.68,.86,0xffefcd,lamp);
+   end(-5.91,s*.88,s*1.05,.52,.99,0xff2d21,stop);
+   end(5.79,s*.84,s*1.04,2.75,2.8,0xffb683,lamp);
+   box(s*1.39,5.47,2.38,.42,.07,.07,0x19212a);
+   box(s*1.55,5.47,1.94,.16,.15,.48,0x1a2026);
   }
   for(const y of [-.83,4.33]){
-   face([1.271,y,.29],[1.271,y+1.27,.29],[1.271,y+1.27,2.65],[1.271,y,2.65],0x15232d);
-   face([1.28,y+.58,.29],[1.28,y+.68,.29],[1.28,y+.68,2.65],[1.28,y+.58,2.65],0x9b9e9c);
+   side(1.271,y,y+1.27,.29,2.65,0x15232d,glass);
+   side(1.28,y+.58,y+.68,.29,2.65,0x9b9e9c);
+   side(1.28,y,y+1.27,.95,1.02,0xdab576);
   }
-  face([-.79,5.85,2.38],[.79,5.85,2.38],[.79,5.85,2.58],[-.79,5.85,2.58],0xffae46,2);
+  end(5.86,-.94,.94,2.29,2.69,0x101417);
+  for(let j=0;j<12;j++)end(5.87,-.81+j*.138,-.71+j*.138,2.43,2.53+j%3*.02,0xffae46,lamp);
+  end(-5.92,-.78,.78,1.12,2.1,0x282b2e);
+  for(let z=1.19;z<2.04;z+=.14)end(-5.94,-.77,.77,z,z+.055,0x85878a);
+  end(-5.92,-.26,.26,.44,.68,0xf1f5fb);
+  face(...ring(1.29,-5.89,5.89,.05),0x16191e,shade);
  }else if(kind==='car'){
-  const belt=[.93,-2.23,2.27,.84],top=[.69,-1.04,.54,1.5];
-  loft([.87,-2.1,2.14,.21],belt,0xe3e5eb,1);
-  loft([.88,-1.84,1.48,.85],top,0x263848,0,0xffffff,1);
+  const floor=ring(.85,-2.12,2.2,.18,.23),belt=ring(.93,-2.22,2.31,.53,.21);
+  const shoulder=ring(.89,-2.15,2.21,.85,.22),glassBase=ring(.865,-1.83,1.49,.88,.19);
+  const roof=ring(.698,-1.04,.55,1.485,.16);
+  join(floor,belt,0xc2cad3,door);join(belt,shoulder,0xf4f4f6,door);
+  join(shoulder,glassBase,0xe9e9ef,paint);
+  join(glassBase,roof,0x19314a,glass);cover(roof,0xffffff,paint);
   for(const s of [-1,1]){
-   for(const y of [-1.38,1.42]){
-    const x=s*.946;
-    face([x,y-.32,.025],[x,y+.32,.025],[x,y+.32,.49],[x,y-.32,.49],0x1b1c20);
-    face([x+s*.01,y-.163,.105],[x+s*.01,y+.163,.105],[x+s*.01,y+.163,.423],[x+s*.01,y-.163,.423],0x8a9199);
-   }
-   face([s*.44,2.28,.58],[s*.91,2.28,.58],[s*.91,2.28,.85],[s*.44,2.28,.85],0xfff5d6,2);
-   face([s*.39,-2.24,.49],[s*.91,-2.24,.49],[s*.91,-2.24,.83],[s*.39,-2.24,.83],0xff2e10,2);
-   face([s*.89,-.41,.85],[s*.89,-.29,.85],[s*.70,-.29,1.5],[s*.70,-.41,1.5],0x1d2529);
+   // Wraparound lights follow both bonnet creases.
+   face([s*.42,2.309,.6],[s*.716,2.309,.6],[s*.678,2.237,.79],[s*.46,2.237,.79],0xfff3ce,lamp);
+   face([s*.716,2.309,.6],[s*.924,2.087,.61],[s*.905,2.02,.78],[s*.678,2.237,.79],0xffebc8,lamp);
+   face([s*.42,-2.221,.61],[s*.72,-2.221,.61],[s*.68,-2.18,.81],[s*.36,-2.18,.81],0xfb2317,stop);
+   face([s*.72,-2.221,.61],[s*.94,-1.99,.6],[s*.91,-1.96,.8],[s*.68,-2.18,.81],0xdd2416,stop);
+   face([s*.878,-.37,.886],[s*.878,-.262,.886],[s*.71,-.262,1.49],[s*.71,-.37,1.49],0x11161b);
   }
-  face([-.39,2.28,.34],[.39,2.28,.34],[.39,2.28,.72],[-.39,2.28,.72],0x1b1e23);
+  end(2.325,-.426,.426,.34,.64,0x191e23);
+  end(-2.236,-.194,.194,.41,.55,0xdce1e6);
+  face(...ring(.94,-2.13,2.22,.046),0x171a20,shade);
+ }else if(kind==='fittings'){
+  for(const s of [-1,1]){
+   for(const y of [-1.38,1.38])wheel(s,.965,y,.322);
+   box(s*.974,.94,.892,.256,.158,.126,0x222c34);
+   box(s*.983,.946,.982,.25,.14,.058,0xffffff,paint);
+   side(s*.926,-1.02,1.02,.205,.262,0x191e25);
+   for(const y of [-.975,-.16])side(s*.925,y,y+.185,.728,.77,0xb8b8ba);
+   for(const [y,v] of [[-1.648,-.893],[1.29,.4]]){
+    face([s*.876,y-.04,.882],[s*.876,y+.04,.882],[s*.714,v+.045,1.492],[s*.714,v-.045,1.492],0xfaf8f8,paint);
+   }
+   side(s*.88,-1.62,1.28,.874,.91,0xd1d3d6);
+   box(s*.54,-.26,1.474,.054,1.26,.082,0x32373a,rack);
+  }
+  end(2.33,-.172,.172,.39,.548,0xe9ecf0);
+  end(-2.232,-.58,.58,.58,.604,0xb4b8bc);
+  box(0,-.248,1.487,.58,.218,.18,0xfbd069,cab);
  }else{
   loft([.14,-.14,.14,-.62],[.07,-.07,.07,7.9],0x667484);
   loft([.07,-.07,.07,7.72],[.07,1.8,1.95,8.36],0x87969d);
-  loft([.24,1.53,2.6,8.19],[.21,1.65,2.49,8.38],0xffdb9b,2,0x7a8085,0);
-  face([-.24,1.53,8.19],[-.24,2.6,8.19],[.24,2.6,8.19],[.24,1.53,8.19],0xffdb9b,2);
+  loft([.24,1.53,2.6,8.19],[.21,1.65,2.49,8.38],0xffdb9b,lamp,0x7a8085,0);
+  face(...ring(.24,1.53,2.6,8.19),0xffdb9b,lamp);
  }
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
@@ -131,15 +210,65 @@ function streetMaterial(u){
  const m=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
  m.onBeforeCompile=shader=>{
   shader.uniforms.streetNight=u.night;shader.uniforms.streetRain=u.rain;
-  shader.vertexShader='attribute float trim; varying float lens;\n'+shader.vertexShader.replace('#include <color_vertex>',`
+  shader.uniforms.streetSun=u.lightDir??{value:new T.Vector3(.2,.3,.93)};
+  const vary='varying vec3 vehicleLocal; varying vec4 vehicleKit; varying float fitting;\n';
+  shader.vertexShader=vary+'attribute float trim; attribute vec4 kit;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    fitting=trim;vehicleLocal=position;vehicleKit=kit;
+    // The estate profile has a longer roof and a steeper tailgate.
+    if(kit.x==1.){
+     float roof=smoothstep(.87,1.48,position.z);
+     transformed.z+=roof*.234;
+     transformed.y+=roof*min(position.y,0.)*.59;
+    }
+    if((trim==6.&&kit.x!=2.)||(trim==7.&&kit.x!=1.))transformed=vec3(0.);
+  `).replace('#include <color_vertex>',`
     #include <color_vertex>
-    lens=step(1.5,trim);
-    if(trim<.5||trim>1.5)vColor=color;
+    if(trim!=1.&&trim!=8.)vColor=color;
   `);
-  shader.fragmentShader='varying float lens; uniform float streetNight,streetRain;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+  shader.fragmentShader=vary+'uniform float streetNight,streetRain; uniform vec3 streetSun;\n'+shader.fragmentShader
+   .replace('#include <color_fragment>',`
+    #include <color_fragment>
+    if(vehicleKit.w>0.&&fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))<vehicleKit.w)discard;
+    float part=floor(fitting+.5);
+    vec3 localCar=vehicleLocal;
+    if(part==8.||part==9.||part==4.){
+      bool bus=vehicleKit.x<-.5;
+      float radius=bus?.47:.322;
+      vec2 hub=vec2(abs(localCar.y)-(bus?3.4:1.38),localCar.z-radius-.022)/radius;
+      float r=length(hub);
+      if(part==4.){
+       float spokes=cos(6.*(atan(hub.y,hub.x+.00001)+sign(localCar.y)*vehicleKit.y));
+       float edge=max(.022,fwidth(r));
+       float grooves=smoothstep(.08,.17,r)*(1.-smoothstep(.51,.58,r));
+       diffuseColor.rgb*=1.-.83*grooves*mix(.53,smoothstep(-.23,.02,spokes),1.-smoothstep(.05,.28,edge));
+      }else if(abs(localCar.x)>.71){
+       float well=1.-smoothstep(1.,1.17,r);
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.009,.011,.013),well);
+      }
+    }
+    if(part==10.){
+     vec2 inset=abs(localCar.xy)/(vehicleKit.x<-.5?vec2(1.29,5.89):vec2(.94,2.22));
+     if(inset.x+inset.y>1.82)discard;
+    }
+   `).replace('#include <emissivemap_fragment>',`
     #include <emissivemap_fragment>
-    totalEmissiveRadiance+=vColor*lens*(.24+streetNight*3.+streetRain);
-  `);
+    if(part==2.||part==5.||part==6.)
+     totalEmissiveRadiance+=vColor*(.22+2.4*streetNight+streetRain+(part==5.?vehicleKit.z*2.6:0.));
+   `).replace('#include <opaque_fragment>',`
+    if(part==3.||part==1.||part==8.){
+     vec3 eye=normalize(vViewPosition);
+     vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+     float horizon=smoothstep(-.17,.17,ray.z+.1*sin(ray.x*19.+ray.y*5.));
+     float sheen=pow(1.-clamp(abs(dot(eye,normal)),0.,1.),3.);
+     float glint=pow(max(0.,dot(ray,streetSun)),84.);
+     vec3 reflection=mix(vec3(.012,.02,.03),vec3(.32,.51,.76),horizon)*(1.-streetNight*.88);
+     reflection+=vec3(.88,.78,.51)*glint*(1.-streetRain)*(1.-streetNight);
+     float polished=part==3.?.37+.4*sheen:.046+.135*sheen+.08*streetRain;
+     outgoingLight=mix(outgoingLight,reflection,polished);
+    }
+    #include <opaque_fragment>
+   `);
  };
  return m;
 }
@@ -226,10 +355,15 @@ function highwayDirection(p,highways){
 // Join reciprocal straight-through roads. Give each chain a continuous
 // longitudinal coordinate. A car keeps its colour and lane at junctions,
 // even if the original centreline direction flips or a cell gets replaced.
+function major(edges){
+ return edges.length>=3&&edges.some(e=>!e.path.highway&&e.path.width>=15);
+}
 function connect(paths,junctions){
  const highways=[];
  for(const p of paths){
   p.a=next(p,-1,junctions);p.b=next(p,1,junctions);p.visited=false;
+  p.slowStart=!p.highway&&p.length>56&&major(junctions.get(p.from));
+  p.slowEnd=!p.highway&&p.length>56&&major(junctions.get(p.to));
   if(p.highway)highways.push(p);
  }
  function chain(root){
@@ -258,10 +392,16 @@ function connect(paths,junctions){
 }
 const palette=[0xe9eef1,0x919ea8,0x1f2e44,0x414345,0xe9ece4,0x1b1d26,
  0xad2327,0x29629d,0x919799,0x34545a,0xf3f3ee,0xdb9415].map(hex=>new T.Color(hex));
+const taxiYellow=new T.Color(0xffb117);
 export function traffic(atlas,scene,u){
  const material=streetMaterial(u);
  function batch(kind,name,limit){
   const group=new T.InstancedMesh(model(kind),material,limit);
+  // Shared per-instance channels: body shape, wheel angle, braking,
+  // and fade-out coverage. The street-light instances leave them zero.
+  const kit=new T.InstancedBufferAttribute(new Float32Array(4*limit),4);
+  if(kind!=='light')kit.setUsage(T.DynamicDrawUsage);
+  group.geometry.setAttribute('kit',kit);
   group.name=name;
   group.count=0;group.frustumCulled=false;group.receiveShadow=true;
   group.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -269,6 +409,7 @@ export function traffic(atlas,scene,u){
  }
  const cars=batch('car','Toronto traffic',480),lights=batch('light','Streetlights',420);
  const buses=batch('bus','City buses',32);
+ const fittings=batch('fittings','Near vehicle details',56);
  const cached=new WeakMap(),junctions=new Map(),transform=new T.Matrix4();
  const paths=[];
  let x0=Infinity,y0=Infinity,quality,loaded=false;
@@ -321,7 +462,8 @@ export function traffic(atlas,scene,u){
    quality=high;loaded=available;x0=x;y0=y;refresh(x,y,radius);
   }
   const extent=Math.min(radius,Math.max(0,u.transition.value.x-u.transition.value.y*.78));
-  cars.count=buses.count=0;
+  cars.count=buses.count=fittings.count=0;
+  const close=high?234:143;
   // Derive positions analytically. No per-car allocation or accumulated
   // drift while the game is paused, the tab is suspended or a cell streams.
   for(const p of paths){
@@ -338,7 +480,16 @@ export function traffic(atlas,scene,u){
      const id=hash(7.13*i+flow*53.7+p.family);
      const station=advance+(i+.15+.7*hash(801.4*id))*spacing;
      if(station<start||station>=end)continue;
-     const arc=(station-p.origin)*p.axis;
+     // Slow smoothly near the stop line at major crossings. The offset
+     // and its derivative vanish at both ends of the 28 m approach.
+     // Apply it in road metres so pauses and reversals preserve the lane.
+     let arc=(station-p.origin)*p.axis,brake=0;
+     if((p.slowStart&&arc<28)||(p.slowEnd&&arc>p.length-28)){
+      const sign=arc<28?1:-1,approach=sign>0?arc:p.length-arc;
+      const phase=approach*Math.PI/28;
+      arc+=sign*2.4*Math.sin(phase)**2*Math.sin(2*phase);
+      if(sign*dir<0)brake=Math.max(0,1-Math.abs(approach-17)*.16);
+     }
      const s=sample(p,arc),h=arc-s.start,t=h/s.len;
      const lane=p.width>=15?1.8:Math.min(2.15,p.width*.24);
      const offset=p.highway?dir*3.75*(Math.floor(id*(p.width/3.75))+.5-p.width/7.5):
@@ -354,21 +505,44 @@ export function traffic(atlas,scene,u){
      const size=Math.min(1,(1-r/(far*far))*2.7,p.a?1:arc/9,p.b?1:(p.length-arc)/9);
      if(size<.025)continue;
      const width=bus?size:size*(.94+id*.13),length=bus?size:size*(.94+id*.18);
-     const dx=s.dx*dir,dy=s.dy*dir;
+     // Use a short wheelbase tangent across bends instead of snapping
+     // the vehicle heading when its centre reaches a surveyed node.
+     let dx=s.dx*dir,dy=s.dy*dir;
+     const support=bus?3.4:1.38;
+     if((arc>h&&h<support)||(s.start+s.len<p.length-.0001&&s.len-h<support)){
+      const pivot=h<s.len*.5?s.start:s.start+s.len;
+      const prev=sample(p,pivot-.001),next=sample(p,pivot+.001);
+      const a=Math.max(0,Math.min(1,.5+.5*(arc-pivot)/support));
+      const east=prev.dx+(next.dx-prev.dx)*a,north=prev.dy+(next.dy-prev.dy)*a;
+      const norm=Math.hypot(east,north);
+      if(norm>.1){dx=dir*east/norm;dy=dir*north/norm}
+     }
      const slope=(t>=q?s.b-s.a:s.c-s.d)/s.len*dir;
      const tilt=(t>=q?s.b-s.c:s.a-s.d)/p.width*dir;
      transform.set(dy*width,dx*length,0,a,-dx*width,dy*length,0,b,
-      tilt*width,slope*length,size*(id<.26?1.22:1),c,0,0,0,1);
-     if(!bus)cars.setColorAt(cars.count,palette[Math.floor(id*palette.length)]);
+      tilt*width,slope*length,size,c,0,0,0,1);
+     const style=bus?-1:id<.33?1:id>.854&&id<.919?2:0;
+     const spin=((p.origin+p.axis*arc)*flow/(bus?.47:.322))%(2*Math.PI);
+     vehicles.geometry.attributes.kit.setXYZW(vehicles.count,style,spin,brake,0);
+     if(!bus){
+      const color=style===2?taxiYellow:palette[Math.floor(id*palette.length)];
+      cars.setColorAt(cars.count,color);
+      if(r<close*close&&fittings.count<fittings.instanceMatrix.count){
+       const fade=Math.max(0,(r/(close*close)-.64)/.36);
+       fittings.geometry.attributes.kit.setXYZW(fittings.count,style,spin,brake,fade);
+       fittings.setColorAt(fittings.count,color);
+       fittings.setMatrixAt(fittings.count++,transform);
+      }
+     }
      vehicles.setMatrixAt(vehicles.count++,transform);
     }
    }
   }
   if(extent>0)lamps(x,y,z,extent);else lights.count=0;
-  for(const batch of [cars,buses,lights]){
+  for(const batch of [cars,buses,lights,fittings]){
    batch.visible=batch.count>0;
    if(!batch.visible)continue;
-   for(const attr of [batch.instanceMatrix,batch.instanceColor]){
+   for(const attr of [batch.instanceMatrix,batch.instanceColor,batch!==lights&&batch.geometry.attributes.kit]){
     if(!attr)continue;
     attr.clearUpdateRanges();attr.addUpdateRange(0,batch.count*attr.itemSize);attr.needsUpdate=true;
    }

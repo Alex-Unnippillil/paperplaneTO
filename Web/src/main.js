@@ -10,6 +10,11 @@ import {environment,landmarks,airplane,course} from './visuals.js';
 
 import {architecturalDetails} from './architecture.js';
 import {traffic} from './traffic.js';
+import {airport} from './airport.js';
+import {ferries} from './ferries.js';
+import {destinations} from './post.js';
+import {PhotoCamera,photoControls,saveFrame} from './photo.js';
+import {mailVisuals} from './post-visuals.js';
 import {Challenges} from './challenges.js';
 
 import {towerData} from './structure-data.js';
@@ -19,6 +24,8 @@ import {rail} from './rail.js';
 
 WORLD.towerData=towerData;
 const financial=addStreetPass(WORLD);
+const billy=WORLD.spawns.length;
+WORLD.spawns.push([-1328,-1719,37]);WORLD.areas.push('Billy Bishop');
 const localDetail=new Map();
 const $=id=>document.getElementById(id), V=T.Vector3;
 const on=(id,fn)=>$(id).addEventListener('click',fn);
@@ -79,6 +86,7 @@ async function boot(){
  const gl=renderer.getContext(),dbg=gl.getExtension('WEBGL_debug_renderer_info');
  const software=Boolean(dbg&&/swiftshader|llvmpipe|software/i.test(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)));
  const pilot=new Glider(WORLD),scene=new T.Scene();
+ const photo=new PhotoCamera();
  const cam=new T.PerspectiveCamera(60,innerWidth/innerHeight,.6,38000);cam.up.set(0,0,1);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
@@ -109,10 +117,13 @@ async function boot(){
  const climate=new Weather(),rain=precipitation(scene,env.uniforms);
  const forest=trees(canopy,atlas,scene,env.uniforms);
  show(95,'Preparing the harbour');await waitFrame();
+ const vessels=ferries(atlas,scene,env.uniforms);
  const reflections=harbor(scene,renderer,env.uniforms);
  const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
  const games=new Challenges(scene),drive=traffic(atlas,scene,env.uniforms);
  const furnishings=furniture(atlas,scene,env.uniforms),trains=rail(atlas,scene,env.uniforms);
+ const airfield=airport(atlas,scene,env.uniforms),mail=mailVisuals(scene);
+ let runwayStart=0,mailPitch=0;
  const panel=async(name,size)=>{
   const bytes=hosted?await download(SITE?name:'Detail/'+name,SITE?.[name],undefined,true):
    new Uint8Array(await localDetail.get(name).arrayBuffer());
@@ -199,7 +210,7 @@ async function boot(){
   const text=String(value);
   if(node.textContent!==text)node.textContent=text;
  };
- const modeName=()=>games.mode==='stunt'?'Skyline stunts':games.mode==='dash'?'Harbour dash':pilot.free?'Free flight':'Waterfront run';
+ const modeName=()=>games.mode==='mail'?'Island mail':games.mode==='stunt'?'Skyline stunts':games.mode==='dash'?'Harbour dash':pilot.free?'Free flight':'Waterfront run';
  function bestRecord(finish){
   const kind=games.mode;
   const key=kind?'pto-'+kind:'pto-v1';
@@ -215,18 +226,25 @@ async function boot(){
  function setState(s){
   state=s;keys.clear();const play=s==='play',ready=s==='ready',finish=s==='finish',pause=s==='pause';
   document.body.classList.toggle('live',play);
-  for(const id of ['menu','tools'])$(id).hidden=play;
+  document.body.classList.toggle('photography',s==='photo');
+  $('studio').hidden=s!=='photo';$('photo').hidden=!pause;
+  for(const id of ['menu','tools'])$(id).hidden=play||s==='photo';
+  $('send').hidden=!play||games.mode!=='mail';
+  document.body.classList.toggle('delivery',play&&games.mode==='mail');
   $('hud').hidden=!play||!hud;$('pause').hidden=!play;$('touch').hidden=!play||!mobile;
   $('toast').hidden=true;$('topinfo').textContent='';
   if(play){displays();return}
+  if(s==='photo')return;
   $('title').hidden=!ready;
   for(const id of ['intro','tag','result'])$(id).hidden=ready;
-  $('stunt').hidden=$('dash').hidden=!ready;
+  $('mail').hidden=$('stunt').hidden=$('dash').hidden=!ready;
   $('tag').textContent=pause?'FLIGHT PAUSED':modeName().toUpperCase();
   $('result').textContent=pause?'Paused':games.mode?(games.won?'Cleared!':'Time’s up'):'Touchdown';
-  const progress=games.mode==='stunt'?games.score+' / '+games.goal+' points':
+  const progress=games.mode==='mail'?games.score+' / '+games.total+' deliveries':
+   games.mode==='stunt'?games.score+' / '+games.goal+' points':
    games.mode==='dash'?games.score+' / '+games.total+' stars':pilot.free?WORLD.areas[pilot.zone]:
    finish?'14 gates cleared':'Gate '+(pilot.index+1)+' of '+rings.length;
+  if(finish&&games.mode==='mail'&&games.won)$('result').textContent=pilot.elapsed<=50?'Gold delivery':pilot.elapsed<=65?'Silver delivery':'Bronze delivery';
   $('intro').textContent=pause?modeName()+' · '+progress:progress+' · '+timeStr(pilot.elapsed)+' · '+pilot.crashes+(pilot.crashes===1?' crash':' crashes');
   $('go').querySelector('span').textContent=pause?'Resume':finish?'Fly again':'Waterfront run';
   $('free').querySelector('span').textContent=ready?'Free flight':'Main menu';
@@ -235,8 +253,13 @@ async function boot(){
  }
  function start(free=false,area=0,mode=null){
   keyboardNavigation=false;
-  pilot.reset(free||!!mode,area);games.start(mode,pilot);snap();setState('play');
-  if(mode==='dash')flash('12 stars in 75 seconds · Follow the arrow');
+  pilot.reset(free||!!mode,area);games.start(mode,pilot);
+  if(free&&area===billy){
+   pilot.setAt(WORLD.spawns[billy],1.22526);pilot.pitch=-.07;runwayStart=now;
+  }
+  mailPitch=0;snap();setState('play');
+  if(mode==='mail')flash(mobile?'Hold Send as you line up with each ferry':'Hold E as you line up with each ferry');
+  else if(mode==='dash')flash('12 stars in 75 seconds · Follow the arrow');
   else if(mode==='stunt')flash(mobile?'Alternate rolls and loops · 4,000 points':'Alternate Z, X and C · 4,000 points in 60 s');
   else if(free)flash(area===financial&&!streets.lowPassReady?'Preparing the Financial District':WORLD.areas[area]);
   last=performance.now();
@@ -246,6 +269,24 @@ async function boot(){
  function resume(){setState('play');last=performance.now()}
  function pause(){if(state==='play')setState('pause');else if(state==='pause')resume()}
  function play(){if(state==='pause')resume();else if(state==='finish')resetMode();else start(false)}
+ const photoUI=photoControls(photo,renderer.domElement,()=>state==='photo',()=>{
+  reflections.invalidate();renderOnce=true;
+ },()=>{
+  if(state!=='photo'||lost)return;
+  reflections.invalidate();draw(0);
+  saveFrame(renderer.domElement,()=>flash('Photo could not be saved'));
+ });
+ let previousFov=60;
+ function openPhoto(){
+  if(state!=='pause'&&state!=='play')return;
+  previousFov=cam.fov;photo.reset(pilot);
+  setState('photo');photoUI.refresh();
+ }
+ function exitPhoto(){
+  if(state!=='photo')return;
+  cam.fov=previousFov;cam.updateProjectionMatrix();reflections.invalidate();resume();
+ }
+ on('photo',openPhoto);on('returnFlight',exitPhoto);
  function maneuver(k){
   const move=({KeyZ:'left',KeyX:'right',KeyC:'loop'})[k];
   if(state==='play'&&move&&!pilot.move&&!pilot.trick(move))flash(pilot.energy<.2?'Recharge one boost segment':'Descend to start a stunt');
@@ -253,9 +294,10 @@ async function boot(){
  function modal(help){$('guide').hidden=!help;$('legal').hidden=help;$('modal').showModal()}
  on('credits',()=>modal(false));on('help',()=>modal(true));on('close',()=>$('modal').close());
  on('go',play);on('free',()=>state==='ready'?start(true):menu());
+ on('mail',()=>start(true,0,'mail'));
  on('stunt',()=>start(true,0,'stunt'));on('dash',()=>start(true,0,'dash'));on('pause',pause);
  on('light',lighting);on('weather',weather);on('quality',()=>{high=!high;quality()});
- WORLD.areas.forEach((label,i)=>{let b=document.createElement('button');b.textContent=(i===financial?0:i+1)+'   '+label;
+ WORLD.areas.forEach((label,i)=>{let b=document.createElement('button');b.textContent=(i===financial?0:i===billy?'L':i+1)+'   '+label;
   b.onclick=()=>{$('modal').close();start(true,i)};$('areas').appendChild(b)});
  window.addEventListener('blur',()=>{if(state==='play')pause();keys.clear()});
  let keyboardNavigation=false;
@@ -263,13 +305,21 @@ async function boot(){
  window.addEventListener('keydown',e=>{
   if(e.code==='Tab')keyboardNavigation=true;
   const k=e.code;if(!$('loader').hidden||$('modal').open||e.altKey||e.metaKey||e.ctrlKey)return;
+  if(state==='photo'){
+   if(['KeyO','KeyP','Escape'].includes(k)){if(!e.repeat)exitPhoto();e.preventDefault()}
+   else if(photoUI.key(k))e.preventDefault();
+   return;
+  }
   if(e.target instanceof HTMLButtonElement&&keyboardNavigation&&
      (k==='Enter'||k==='Space')&&state!=='play')return;
   if(['Space','Enter','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(k))e.preventDefault();
   if(e.repeat)return;
+  if(k==='KeyO'){openPhoto();return}
   if(k==='KeyP'||k==='Escape')pause();
   else if(k==='KeyM')menu();
   else if(k==='KeyR')resetMode();
+  else if(k==='KeyI')start(true,0,'mail');
+  else if(k==='KeyL')start(true,billy);
   else if(k==='KeyG')start(true,0,'stunt');
   else if(k==='KeyB')start(true,0,'dash');
   else if(k==='KeyN'&&state==='play'){nose=!nose;arm=1;reflections.invalidate();flash(nose?'Nose view':'Chase view')}
@@ -283,10 +333,14 @@ async function boot(){
   else if(k==='KeyQ'){high=!high;quality()}
   else if(state!=='play'&&['Enter','Space','KeyW','ArrowUp'].includes(k))play();
   maneuver(k);keys.add(k);
+  if(k==='KeyE'&&state==='play'&&games.mode==='mail')games.post.queued=.4;
  });
  addEventListener('keyup',e=>keys.delete(e.code));
  document.querySelectorAll('[data-key]').forEach(b=>{
-  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);maneuver(b.dataset.key);keys.add(b.dataset.key)};
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);
+   if(b.dataset.key==='KeyE')games.post.queued=.4;
+   maneuver(b.dataset.key);keys.add(b.dataset.key)
+  };
   b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys.delete(b.dataset.key);
  });
  const has=(a,b)=>Number(keys.has(a)||keys.has(b));
@@ -295,7 +349,7 @@ async function boot(){
   while(dt>1e-6){
    const d=Math.min(1/90,dt);dt-=d;
    const event=pilot.update(d,t,l,keys.has('Space'),atlas,keys.has('ShiftLeft')||keys.has('ShiftRight'));
-   const message=games.step(d,pilot,event);
+   const message=games.step(d,pilot,event,keys.has('KeyE'),climate.gust);
    if(message)flash(message);
    if(event==='finish'||games.done){setState('finish');break}
    if(event==='crash'){snap();flash(pilot.free&&!games.mode?'Back in the air':'Recovered   +3 s');break}
@@ -315,12 +369,19 @@ async function boot(){
   $('boost').classList.toggle('braking',pilot.braking);
   $('direction').hidden=!g;
   $('challenge').hidden=!games.mode;
-  if(games.mode)renderText($('challenge'),games.mode==='stunt'?
+  if(games.mode==='mail'){
+   const post=games.post;
+   renderText($('challenge'),destinations[games.score]+'  ·  '+(games.score+1)+' / '+games.total);
+   renderText($('sendHint'),post.hint(pilot));
+   $('send').classList.toggle('onTarget',post.ready||!!post.sent);
+   $('send').classList.toggle('holding',post.held&&!post.sent);
+  }else if(games.mode)renderText($('challenge'),games.mode==='stunt'?
    games.score+' / '+games.goal+' PTS  ·  '+games.combo+'×':games.score+' / '+games.total+' STARS');
   renderText($('topinfo'),pilot.free?modeName().toUpperCase():('GATE '+(pilot.index+1)+' / '+rings.length));
   if(g){
    const d=distance(p,g),dz=g[2]-p[2];
-   renderText($('distance'),Math.round(d)+' m   '+(Math.abs(dz)<(games.mode?10:22)?'':(dz>0?'CLIMB ':'DIVE ')+Math.round(Math.abs(dz))+' m'));
+   const cue=games.mode==='mail'?'':Math.abs(dz)<(games.mode?10:22)?'':(dz>0?'CLIMB ':'DIVE ')+Math.round(Math.abs(dz))+' m';
+   renderText($('distance'),Math.round(games.mode==='mail'?games.post.distance:d)+' m'+(cue?'   '+cue:''));
    $('arrow').style.transform='rotate('+(yawTo(p,g)-pilot.yaw)+'rad)';
   }
  }
@@ -333,11 +394,16 @@ async function boot(){
   plane.visible=true;plane.updateMatrixWorld();
   camYaw=ease(camYaw,pilot.yaw,7,dt);camPitch=ease(camPitch,pilot.pitch,6,dt);
   const yaw=menu?(portrait?.35:.31)+Math.sin(scenic*.115)*.033:camYaw;
-  const pitch=menu?(portrait?-.18:-.123):camPitch*.77-(nose?.05:.128);
+  // Pitch the chase camera gently toward the recipient on approach.
+  // Leave the flight model, nose camera and reduced-motion view unchanged.
+  const courier=games.mode==='mail'&&!reduced&&!nose&&!games.done;
+  const dip=courier?Math.max(0,Math.min(1,(250-games.post.distance)/180)):0;
+  mailPitch=ease(mailPitch,dip,3.4,dt);
+  const pitch=menu?(portrait?-.18:-.123):camPitch*.77-(nose?.05:.128)-mailPitch*.33;
   const forward=new V(Math.sin(yaw)*Math.cos(pitch),Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch));
   const right=new V(Math.cos(yaw),-Math.sin(yaw),0);
   const up=right.clone().cross(forward).normalize();
-  const dist=menu?(portrait?15.5/cam.aspect:10.3):11.6+pilot.speed*.032;
+  const dist=menu?(portrait?15.5/cam.aspect:10.3):11.6+pilot.speed*.032+mailPitch*6;
   cam.position.copy(pos).addScaledVector(forward,-dist).addScaledVector(up,menu?1.7:2.06);
   if(menu){
    const offset=Math.min(5.1,dist*cam.aspect*(portrait?.12:.21));
@@ -347,6 +413,9 @@ async function boot(){
    arm=1;cam.position.copy(pos);plane.visible=false;
   }
   else{
+   // Offset the plane to the right during a delivery so that the
+   // envelope and passenger deck remain visible to its left.
+   cam.position.addScaledVector(right,-mailPitch*Math.min(5.1,cam.aspect*5.2));
    arm=cameraArm(atlas,pilot.pos,cam.position.toArray(),right.toArray(),arm,dt);
    cam.position.lerp(pos,1-arm);
    plane.visible=arm*dist>3.6;
@@ -361,6 +430,12 @@ async function boot(){
    cam.lookAt(cam.position.clone().add(forward));
   }
   cam.fov=menu?(portrait?63:50):ease(cam.fov,(nose?69:59)+(pilot.powered?9:pilot.braking?-4:0),4.5,dt);cam.updateProjectionMatrix();
+  if(state==='photo'){
+   plane.visible=photo.place(cam,pilot,atlas);
+   // Rain, wave and vehicle clocks stay frozen. The reflected viewpoint
+   // still changes with each drag and quality upgrade.
+   reflections.invalidate();
+  }
   if(menu){plane.rotation.set(.14,-.38+.065*Math.sin(scenic*.72),-yaw-.38,'ZXY');plane.position.z+=.16*Math.sin(scenic*1.25)}
   env.update(cam.position,climate.elapsed,climate);
   rain(climate,pilot,high,state==='play');
@@ -372,7 +447,7 @@ async function boot(){
    line.material.opacity=pilot.powered?.68:.14;
   });
   rings.forEach(({ring,mat,tick},i)=>{
-   ring.visible=!menu&&!pilot.free&&i>=pilot.index&&i<pilot.index+3;
+   ring.visible=state!=='photo'&&!menu&&!pilot.free&&i>=pilot.index&&i<pilot.index+3;
    if(ring.visible)mat.opacity=tick.opacity=i===pilot.index?1:i===pilot.index+1?.38:.14;
   });
   updateRange();streets.refresh(pos.x,pos.y,false,pilot.yaw,pilot.speed);
@@ -381,6 +456,9 @@ async function boot(){
   drive(pilot.pos,now,high);
   furnishings(pilot.pos,now,high);
   trains(pilot.pos,now,high);
+  vessels(pilot.pos,games.mode==='mail'?games.time:now,high);
+  airfield(pilot.pos,pilot.zone===billy?now-runwayStart:now,high);
+  mail(games,reduced,state==='photo');
   reflections.draw(cam,high,climate.elapsed);
   renderer.render(scene,cam);
  }
@@ -440,7 +518,7 @@ async function boot(){
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={survey,furnishings,trains,pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
+ if(location.hash==='#test')window.pto={photo,airfield,vessels,survey,furnishings,trains,pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
  requestAnimationFrame(frame);
 }
 on('retry',()=>location.reload());

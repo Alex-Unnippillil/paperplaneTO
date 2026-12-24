@@ -2,6 +2,9 @@
 // to section centres in the packed city, so podiums and shafts can match.
 // Keep the existing seed range for compact reflections and roof variation.
 export function facadeSeed(x,y,height,hash){
+ // Reserve the unused interval between houses and office towers.
+ if(x>-1040&&x< -350&&y> -1480&&y< -1150)
+  return x< -755||x> -540?.513:.527;
  if(height<=46)return hash*.5;
  if(x>345&&x<655&&y>370&&y<865){
   if(Math.abs(x-419)<33&&Math.abs(y-697)<37)return .91; // First Canadian Place

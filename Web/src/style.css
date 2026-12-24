@@ -27,7 +27,7 @@ footer button{background:none;border:0;font:12px Arial;padding:5px 0;backdrop-fi
 main{position:fixed;top:50%;left:6.6%;transform:translateY(-48%);width:fit-content}
 h1{margin:0;font-size:clamp(60px,min(8.7vw,15.4vh),170px);font-weight:1000;line-height:.95;letter-spacing:-.049em}
 #title{position:relative;font-style:italic;margin:0 0 .82em -.04em;filter:drop-shadow(0 5px 18px #08203930);-webkit-text-stroke:.008em}
-#title svg{color:#ff8a50;display:block;position:absolute;width:67%;top:83%;left:37%;transform:rotate(-7deg);filter:drop-shadow(0 3px 3px #17283538)}
+#title svg{color:#ff8a50;display:block;position:absolute;width:min(67%,1.96em);top:83%;left:37%;transform:rotate(-7deg);filter:drop-shadow(0 3px 3px #17283538)}
 #result{font-size:clamp(38px,min(6.5vw,11vh),100px);margin:16px 0;letter-spacing:-.057em}
 #intro{color:#fffe;margin:0 0 24px;font-size:clamp(15px,1.3vw,22px);line-height:1.45}
 .tag,#record,small,#perf,#challenge{font:600 12px var(--mono);letter-spacing:.1em}
@@ -114,4 +114,59 @@ dialog{overscroll-behavior:contain}dialog b{color:#ffc5a4}
 @media(prefers-reduced-motion:no-preference){main:not([hidden]) .options{animation:arrive .34s ease-out}@keyframes arrive{from{opacity:0;transform:translateX(-10px)}}}
 @media(max-height:635px) and (orientation:portrait){
  #direction{top:13%;padding:4px 10px}#challenge{top:22.5%;padding:6px 9px}#toast{top:30%}
+}
+
+/* Keep the send action accessible above the flight instruments. */
+#mail svg{stroke:#ffba7a}
+#send{position:fixed;left:50%;bottom:16%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:10px;
+ border-radius:30px;background:#0d253cea;font-size:15px;font-weight:bold;border:1px solid #ffffff90;padding:9px 15px;min-height:44px;touch-action:none;
+ color:#fff;white-space:nowrap;box-shadow:0 3px 16px #03152633}
+#send svg{width:21px;fill:none;stroke:#ffb069;stroke-width:1.8;stroke-linejoin:round}
+#send.holding{background:#214466;border-color:#ffbb7d}
+#send.onTarget{color:#071e30;background:#66f2bf;border-color:white}
+#send.onTarget svg{stroke:currentColor}#send.onTarget kbd{color:inherit;border-color:currentColor}
+#send:focus-visible{outline:2px solid white}
+body.delivery #challenge{letter-spacing:.04em}
+@media(max-width:730px),(pointer:coarse){
+ #send{bottom:auto;top:29%;padding:7px 12px;font-size:14px}
+ body.delivery #direction{top:11.5%}
+ body.delivery #challenge{top:18.5%;margin:0}
+ body.delivery #toast{top:auto;bottom:32%;padding:6px 11px;font-size:12px}
+}
+@media(orientation:portrait) and (max-width:660px){
+ .options button{height:clamp(38px,5.65vh,56px)}
+ .options .primary{height:clamp(42px,6.5vh,62px)}
+}
+@media(max-height:625px) and (orientation:landscape){
+ #send{top:auto;bottom:16%;font-size:13px;padding:6px 10px;min-height:34px}
+ body.delivery #challenge{right:3%;top:15%;transform:none;font-size:11px}
+ body.delivery #direction{top:15%}
+ #title svg{width:1.96em;max-width:62%}
+ #title{font-size:min(13.2vh,8vw)}
+ .options button{height:clamp(26px,8vh,39px)}
+ .options .primary{height:clamp(29px,9vh,43px)}
+}
+@media (pointer:coarse) and (orientation:landscape){
+ #send{bottom:auto;top:15%;left:3%;transform:none;font-size:12px;padding:6px 9px;min-height:38px}
+ body.delivery #challenge{right:3%;top:15%;transform:none;font-size:11px}
+ body.delivery #toast{top:27%;bottom:auto}
+ body.delivery #perf{top:34%;left:4%}
+}
+@media (pointer:coarse) and (orientation:portrait){
+ body.delivery #toast{bottom:max(32%,calc(16% + 108px))}
+}
+body.photography header,body.photography footer,body.photography #shade{display:none}
+body.photography #flight{cursor:grab}
+body.photography #flight:active{cursor:grabbing}
+#studio{position:fixed;left:50%;bottom:5%;transform:translateX(-50%);text-align:center;width:max-content;max-width:96%;color:#fff;font-size:14px}
+#studio div{display:inline-block;background:#061b31ac;padding:6px 12px;border-radius:16px;margin-bottom:8px}
+#studio nav{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;background:#051728ce;border-radius:13px;padding:6px}
+#studio button{padding:8px 11px;font-size:14px;min-height:40px;min-width:40px;border-radius:8px;backdrop-filter:none;background:#193c58}
+#studio #savePhoto{background:#cb4319}
+#studio button:hover{background:#265e80}
+#studio #lens{min-width:37px;font:600 14px var(--mono)}
+@media(max-width:480px){
+ #studio button{padding:8px 7px;font-size:12px}
+ #studio nav{gap:3px}
+ #studio{bottom:max(2%,env(safe-area-inset-bottom))}
 }

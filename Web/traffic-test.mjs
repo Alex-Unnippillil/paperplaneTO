@@ -33,7 +33,25 @@ assert.equal(lamps.count,0);
 const motorway=cars.count;
 for(let x=-2;x<2;x++)for(let y=-2;y<2;y++)parts.push(add(roads,key(x,y),false));
 step(eye,.03,true);
+const details=scene.getObjectByName('Near vehicle details');
+assert(details.visible&&details.count>0&&details.instanceMatrix.count<=56);
 const first=cars.instanceMatrix.array.slice();
+const closeUp=details.geometry.attributes.kit;
+const spin=closeUp.getY(0);
+const classes=new Set(),streetTriangles=[cars,buses,details].map(o=>o.geometry.index.count/3);
+for(let i=0;i<cars.count;i++)classes.add(cars.geometry.attributes.kit.getX(i));
+assert.deepEqual(classes,new Set([0,1,2]),'sedans, SUVs and taxis');
+assert(streetTriangles[0]<=105&&streetTriangles[1]<=600&&streetTriangles[2]<=400);
+assert(cars.geometry.attributes.kit.array.some((x,i)=>i%4===2&&x>0),'braking near crossings');
+for(let i=0;i<details.count;i++){
+ const full=Array.from({length:cars.count},(_,j)=>j).find(j=>first[j*16+12]===details.instanceMatrix.array[i*16+12]&&
+  first[j*16+13]===details.instanceMatrix.array[i*16+13]);
+ assert.notEqual(full,undefined);
+ assert.deepEqual(first.slice(full*16,full*16+16),details.instanceMatrix.array.slice(i*16,i*16+16));
+ assert.equal(closeUp.getX(i),cars.geometry.attributes.kit.getX(full));
+ assert(closeUp.getW(i)>=0&&closeUp.getW(i)<=1);
+}
+console.log('Triangles per vehicle and near-detail batch',streetTriangles,details.count,'near vehicles');
 assert(cars.count>motorway);
 assert(lamps.count>0);
 assert(buses.count>0);
@@ -42,7 +60,11 @@ const initial=cars.count,lights=lamps.count,transit=buses.count;
 step(eye,.09,true);
 assert.notDeepEqual(first,cars.instanceMatrix.array);
 assert.notDeepEqual(firstBus,buses.instanceMatrix.array);
-for(const part of [cars,buses,lamps]){
+assert.notEqual(spin,closeUp.getY(0));
+for(const part of [cars,buses,lamps,details]){
+ const shape=part.geometry;
+ assert(shape.index.array.every(i=>i<shape.attributes.position.count));
+ for(const field of Object.values(shape.attributes))assert(field.array.every(Number.isFinite));
  assert(part.instanceMatrix.array.every(Number.isFinite));
  assert(part.count<=part.instanceMatrix.count);
  for(let i=0;i<part.count;i++){
@@ -50,15 +72,18 @@ for(const part of [cars,buses,lamps]){
   assert(Math.abs(e[k+14]-roads.alt(e[k+12],e[k+13]))<3,'off the road');
  }
 }
-const sample=cars.instanceMatrix.array.slice();
+const sample=cars.instanceMatrix.array.slice(),rest=closeUp.array.slice();
 step(eye,.09,true); // paused
 assert.deepEqual(cars.instanceMatrix.array,sample);
+assert.deepEqual(closeUp.array,rest);
 let min=initial+transit,max=min;
 for(let i=1;i<1200;i++){
  step(eye,i*.1,true);
  min=Math.min(cars.count+buses.count,min);max=Math.max(cars.count+buses.count,max);
 }
 assert(cars.count>10);
+step([eye[0],eye[1],550],120,true);
+assert(cars.visible&&!details.visible,'remove fittings above their visibility range');
 for(const tile of parts)scene.remove(tile);
 step(route.spawns[3],121,true);
 assert(!cars.visible&&!lamps.visible&&!buses.visible);

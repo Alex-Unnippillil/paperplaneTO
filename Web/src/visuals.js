@@ -2,7 +2,7 @@ import {walkShader} from './sidewalks.js';
 import * as T from 'three';
 
 import {surveyShader,surveyUniforms} from './survey.js';
-import {facade} from './architecture.js';
+import {facade,terminalFacade} from './architecture.js';
 import {roadShader} from './traffic.js';
 import {lakeZ} from './harbor.js';
 const V=T.Vector3;
@@ -76,12 +76,15 @@ if(K>10.){
 vec2 dxMap=dFdx(vWorld.xy),dyMap=dFdy(vWorld.xy);
 vec3 aerialColor=vec3(0.);
 if(K>1.5&&K<6.5&&abs(K-5.)>.5)aerialColor=ortho(vWorld.xy,dxMap,dyMap);
-if(K<1.5){
+if(K<1.5&&seed>.505&&seed<.535){
+  ${terminalFacade}
+} else if(K<1.5){
   seed=floor(seed*16384.+.5)/16384.;
   ${facade}
 } else if(K<2.5){
   vec3 membrane=mix(vec3(.105,.119,.135),vec3(.37,.355,.33),seed);
   diffuseColor.rgb=mix(membrane,aerialColor,.54);
+  if(seed>.505&&seed<.535)diffuseColor.rgb=mix(vec3(.277,.30,.319),aerialColor,.27);
   // Rain-darkened seams in membrane roofs, antialiased in world metres.
   vec2 panel=vWorld.xy/vec2(3.6,6.)+seed*27.;
   vec2 width=max(fwidth(panel),vec2(.006));

@@ -369,3 +369,33 @@ const landmarkFinish=`
  }
  totalEmissiveRadiance+=trimLight+glazing*reflectedSky*(.094+.52*glassAngle+.13*smoothstep(-.21,.12,ray.z));
 `;
+
+// Gate corridors and hangars at CYTZ use measured building outlines.
+// A filtered wall-space treatment keeps the two sets of finishes distinct.
+export const terminalFacade=`
+ vec2 m=vec2(kind.z,streetHeight);
+ vec2 px=max(vec2(.006),fwidth(m));
+ bool hangar=seed<.52;
+ float clarity=1.-smoothstep(.09,.72,max(px.x,px.y));
+ float groove=(1.-smoothstep(.004,.021+px.x,abs(mod(m.x,.23)-.115)))*min(1.,.034/px.x);
+ float trim=(1.-smoothstep(.018,.055+px.y,abs(mod(m.y,1.14)-.57)))*min(1.,.14/px.y);
+ vec3 sheet=vec3(.46,.49,.505)*(.93-.48*groove-.16*trim);
+ float bay=abs(mod(m.x,hangar?5.7:1.62)-(hangar?2.85:.81));
+ float frame=1.-smoothstep(.034,.066+px.x,bay);
+ float glazing=hangar
+  ? 1.-smoothstep(.4,.51+px.y,abs(m.y-6.4))
+  : 1.-smoothstep(1.18,1.38+px.y,abs(mod(m.y,3.6)-2.11));
+ float post=1.-smoothstep(.07,.14+px.x,abs(mod(m.x,8.1)-.81));
+ vec3 n=normalize(cross(dFdx(vWorld),dFdy(vWorld)));
+ vec3 ray=reflect(-veye,n);
+ float sky=smoothstep(-.1,.14,ray.z);
+ vec3 glass=mix(vec3(.021,.059,.081),hazeCol*.45+skyCol*.26,sky);
+ float shutter=1.-smoothstep(9.,9.5,m.y);
+ if(hangar)sheet=mix(sheet,vec3(.25,.285,.32)*(.96-.36*trim-.3*frame*clarity),shutter);
+ float pane=glazing*(1.-frame*clarity)*(1.-post*clarity);
+ float accent=1.-smoothstep(.07,.19+px.y,abs(m.y-3.65));
+ diffuseColor.rgb=mix(sheet,glass,pane);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.021,.082,.135),accent);
+ diffuseColor.rgb*=mix(.54,1.,smoothstep(.12,1.5,m.y));
+ luminous+=pane*(skyCol*.126+.55*night*vec3(1.,.75,.39)*(.7+.3*floor(mod(m.x*.616,2.))));
+`;

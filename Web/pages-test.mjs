@@ -15,7 +15,7 @@ const [site,route,files]=html.match(/const SITE=(.+?), WORLD=(.+?), FILES=(.+?),
 assert(html.includes(', PACK=null;'));
 const ids=Array.from(html.split('<script>')[0].matchAll(/\sid="([^"]+)"/g),m=>m[1]);
 assert.equal(new Set(ids).size,ids.length,'Duplicate UI id could shadow a control');
-for(const id of ['go','free','dash','stunt','weather','light','help','quality'])assert(ids.includes(id));
+for(const id of ['go','free','dash','stunt','mail','send','sendHint','photo','studio','returnFlight','savePhoto','weather','light','help','quality'])assert(ids.includes(id));
 assert.deepEqual(route,JSON.parse(read(base+'/Route.json')));
 route.towerData=towerData;
 const panels=new Set(surveyCells(route).map(([i,j])=>tileName(i,j)));

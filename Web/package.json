@@ -7,7 +7,7 @@
     "pages": "node build.mjs --pages && node pages-test.mjs",
     "deploy": "npm run pages && node publish.mjs",
     "test:water": "node water-test.mjs",
-    "test": "node test.mjs && node continuity.mjs && node weather-test.mjs && node collision-test.mjs && node download-test.mjs && node architecture-test.mjs && node challenge-test.mjs && node traffic-test.mjs && node survey-test.mjs && node structures-test.mjs && node rail-test.mjs && node furniture-test.mjs"
+    "test": "node test.mjs && node continuity.mjs && node weather-test.mjs && node collision-test.mjs && node download-test.mjs && node architecture-test.mjs && node challenge-test.mjs && node traffic-test.mjs && node survey-test.mjs && node structures-test.mjs && node rail-test.mjs && node furniture-test.mjs && node ferries-test.mjs && node airport-test.mjs && node mail-test.mjs && node photo-test.mjs"
   },
   "dependencies": {
     "fflate": "0.8.4",

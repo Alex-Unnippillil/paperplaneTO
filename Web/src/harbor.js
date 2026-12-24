@@ -41,9 +41,9 @@ function silhouette(g){
 
 function reflected(uniforms,kind){
  return new T.ShaderMaterial({
-  uniforms,side:T.DoubleSide,vertexColors:kind===1,defines:kind===1?{LANDMARK:1}:kind===2?{CANOPY:1}:{},
+  uniforms,side:T.DoubleSide,vertexColors:kind===1||kind===3,defines:kind===3?{VESSEL:1}:kind===1?{LANDMARK:1}:kind===2?{CANOPY:1}:{},
   vertexShader:`
-   #if !defined(LANDMARK) && !defined(CANOPY)
+   #if !defined(LANDMARK) && !defined(CANOPY) && !defined(VESSEL)
    attribute vec3 info;
    #endif
    uniform vec3 lightDir;
@@ -51,7 +51,12 @@ function reflected(uniforms,kind){
    varying vec3 tint,point;
    void main(){
     point=position;
-    #ifdef CANOPY
+    vec3 n=normal;
+    #ifdef VESSEL
+     point=(instanceMatrix*vec4(position,1.)).xyz;
+     n=normalize(mat3(instanceMatrix)*normal);
+     vec3 base=color;
+    #elif defined(CANOPY)
      vec3 root=instanceMatrix[3].xyz;
      float size=1.-smoothstep(850.,1280.,distance(root,cameraPosition));
      point=(instanceMatrix*vec4(position*size,1.)).xyz;
@@ -62,7 +67,7 @@ function reflected(uniforms,kind){
      vec3 base=mix(vec3(.045,.082,.12),vec3(.26,.32,.35),fract(info.y));
      if(info.x>6.)base=vec3(.12,.09,.07);
     #endif
-    float sun=max(dot(lightDir,normal),0.)*(1.-rain);
+    float sun=max(dot(lightDir,n),0.)*(1.-rain);
     tint=base*(.47+.63*sun)*(1.-.63*night);
     gl_Position=projectionMatrix*modelViewMatrix*vec4(point,1.);
    }`,
@@ -74,6 +79,7 @@ function reflected(uniforms,kind){
     float d=length(point-cameraPosition);
     float opacity=(1.-smoothstep(3500.,5200.,d))*exp(-pow(d*visibility,2.));
     vec3 c=tint;
+    #ifndef VESSEL
     float band=fract(point.z/3.4);
     c*=.78+.22*smoothstep(.18,.34,band);
     #ifndef CANOPY
@@ -82,6 +88,7 @@ function reflected(uniforms,kind){
      float lit=fract(sin(dot(cell,vec3(12.13,4.37,6.21)))*1428.);
      c+=vec3(.76,.43,.13)*smoothstep(.77,.95,lit)*smoothstep(.25,.5,band);
     }
+    #endif
     #endif
     // Premultiply for bilinear filtering over a transparent clear.
     gl_FragColor=vec4(c*opacity,opacity);
@@ -92,11 +99,18 @@ export function harbor(scene,renderer,u){
  const proxy=new T.Scene(),mirror=new T.PerspectiveCamera();
  const common={lightDir:u.lightDir,night:u.night,rain:u.rain,visibility:u.visibility};
  const blocks=reflected(common,0),monuments=reflected(common,1),leaves=reflected(common,2);
+ const ships=reflected(common,3);
  const crown=new T.IcosahedronGeometry(1,0);
  crown.scale(1.,1.,.395);crown.translate(0.,0.,.6);
  scene.traverse(o=>{
   if(!o.isMesh)return;
-  if(o.userData.reflect)proxy.add(new T.Mesh(o.geometry,monuments));
+  if(o.userData.ferryReflection){
+   // The harbour pass samples the very same instance buffer as the main
+   // view. Empty slots from a previous frame must stay out of the mirror.
+   const part=new T.InstancedMesh(o.geometry,ships,0);
+   part.instanceMatrix=o.instanceMatrix;part.frustumCulled=false;
+   part.userData.vessels=o;proxy.add(part);
+  }else if(o.userData.reflect)proxy.add(new T.Mesh(o.geometry,monuments));
   else if(o.isInstancedMesh&&o.geometry.getAttribute('leaf')){
    // One cheap crown per nearby tree. Reuse placement, rotation and tint.
    const part=new T.InstancedMesh(crown,leaves,0);
@@ -137,6 +151,11 @@ export function harbor(scene,renderer,u){
   // Keep this matrix paired with the last image between updates.
   mirrorCamera(camera,mirror,u.reflectionMatrix.value);
   for(const part of proxy.children){
+   const source=part.userData.vessels;
+   if(source){
+    part.count=source.count;part.visible=source.visible&&source.count>0;
+    continue;
+   }
    const sphere=part.boundingSphere??part.geometry.boundingSphere;
    const range=part.isInstancedMesh?Math.min(1280,reach):reach;
    part.visible=!sphere||sphere.center.distanceToSquared(mirror.position)<(range+sphere.radius)**2;

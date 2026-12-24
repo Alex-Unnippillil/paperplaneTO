@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {MailRun,destinations} from './post.js';
 import {yawTo} from './world.js';
 
 // An open arc from the Islands towards downtown, turning east before
@@ -85,17 +86,19 @@ function beacons(scene,hits){
 
 export class Challenges {
  constructor(scene){
-  this.total=stars.length;this.goal=4000;
-  this.hits=new Float32Array(this.total);
+  this.post=new MailRun();this.goal=4000;
+  this.hits=new Float32Array(stars.length);
   this.mesh=beacons(scene,this.hits);
   this.start(null);
  }
  start(mode,pilot){
   this.mode=mode;this.done=this.won=false;
   this.score=0;this.combo=1;this.chain=0;this.previous=null;
-  this.remaining=mode==='dash'?75:mode==='stunt'?60:0;
+  this.total=mode==='mail'?destinations.length:stars.length;
+  this.remaining=mode==='mail'?90:mode==='dash'?75:mode==='stunt'?60:0;
   this.target=null;this.time=0;
   this.mesh.visible=mode==='dash';
+  if(mode==='mail'){this.post.start(pilot);this.target=this.post.target}
   if(mode==='stunt')pilot.setAt([-980,-1940,99],.49);
   if(mode==='dash'){
    this.hits.fill(1000);this.respawn=launch;
@@ -116,7 +119,7 @@ export class Challenges {
   this.mesh.material.uniforms.clock.value=this.time;
   return best;
  }
- step(dt,pilot,event){
+ step(dt,pilot,event,send=false,gust=0){
   if(this.done)return '';
   const trick=event==='trick'?pilot.lastTrick:null;
   if(!this.mode)return trick?names[trick]:'';
@@ -124,7 +127,10 @@ export class Challenges {
   const crash=event==='crash';
   this.remaining=Math.max(0,this.remaining-dt-(crash?3:0));
   let message='';
-  if(this.mode==='stunt'){
+  if(this.mode==='mail'){
+   message=this.post.step(dt,pilot,crash,send,gust);
+   this.score=this.post.score;this.target=this.post.target;
+  }else if(this.mode==='stunt'){
    this.chain=crash?0:Math.max(0,this.chain-dt);
    if(!this.chain)this.combo=1;
    if(trick){
@@ -146,9 +152,9 @@ export class Challenges {
    message='Star '+this.score+' / '+this.total+'  ·  Boost restored';
   }
   if(this.remaining<1e-7)this.remaining=0;
-  if(!this.remaining||(this.mode==='dash'&&this.score===this.total)){
+  if(!this.remaining||(this.mode!=='stunt'&&this.score===this.total)){
    this.done=true;pilot.done=true;
-   this.won=this.mode==='dash'?this.score===this.total:this.score>=this.goal;
+   this.won=this.mode==='stunt'?this.score>=this.goal:this.score===this.total;
    this.mesh.visible=false;
   }
   return message;

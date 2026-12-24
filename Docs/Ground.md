@@ -73,3 +73,9 @@ curl -fL 'https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/3fcbeed4-faff-
 python Tools/trees.py work/treed.zip work/ground.jsonl work/buildings.jsonl
 python Tools/orthos.py Islands
 ```
+
+## Airport and harbour in the browser
+
+The runway surfaces in `Web/src/airport.js` follow the two OurAirports centre lines in the local map. The Pages archive drops those polylines, so the module stores their endpoints directly. The paint and lights follow the terrain mesh. If you regenerate the ground vectors, run `node airport-test.mjs` in `Web` to compare the endpoints with the archive and check the flight path.
+
+The three ferry crossings cover the open water between the city and the Islands. They stop short of the docks. The routes, sailboats, aircraft, tug and terminal finishes are illustrative. Run `node ferries-test.mjs` in `Web` to check vessel clearance against the mapped shore. The game and the delivery predictor use the same ferry positions, even when the boats are outside the camera view.
