@@ -1,8 +1,0 @@
-* text=auto eol=lf
-*.bin binary
-*.jpg binary
-*.png binary
-*.uasset binary
-*.umap binary
-*.zip binary
-*.bat text eol=crlf
