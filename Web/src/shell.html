@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Paperplane TO • Toronto</title><style>/*css*/</style></head>
+<body>
+<canvas id="flight" aria-label="Paper plane flying above Toronto"></canvas>
+<div id="shade"></div>
+<header><div class="brand"><svg viewBox="0 0 44 38" width="40" aria-hidden="true"><path d="M1 13 43 1 24 35 18 21Z" fill="#ff6c36"/><path d="m18 21 25-20L12 17" fill="#fff"/><path d="m18 21 2 7-8 4V17Z" fill="#943315"/></svg>PAPERPLANE <b>TO</b></div><div id="topinfo">TORONTO &nbsp; / &nbsp; CANADA</div><button id="pause" aria-label="Pause flight" hidden><span class="bars"></span></button></header>
+<div id="loader"><strong id="status">Preparing the skyline</strong><div class="bar"><i></i></div><span id="problem"></span><label id="choose" hidden>Select Content / City folder<input type="file" id="pick" webkitdirectory multiple></label></div>
+<main id="menu" hidden><div class="tag" id="tag">01 &nbsp; / &nbsp; THE WATERFRONT</div>
+<h1 id="title">Toronto<br><em>by air.</em></h1><p id="intro">Thread the skyline through 14 gates,<br>or take the long way home.</p>
+<div class="options"><button class="primary" id="go">Fly the course <span class="north"></span></button><button id="free">Free flight</button></div>
+<div id="record"></div></main>
+<div id="controls" hidden><div><kbd>W</kbd> <kbd>S</kbd> pitch &nbsp; <kbd>A</kbd> <kbd>D</kbd> bank &nbsp; <kbd>Space</kbd> boost</div><div><kbd>1–9</kbd> districts &nbsp; <kbd>P</kbd> pause</div></div>
+<nav id="tools" hidden><button id="weather">Late sun</button><button id="quality">High</button><button id="help">Controls</button></nav>
+<div id="hud" hidden>
+<div id="direction"><span id="arrow"></span> <span id="distance"></span></div>
+<div id="telemetry"><div><small>GROUND SPEED</small><strong id="speed">0</strong> km/h</div><div><small>ABOVE GROUND</small><strong id="alt">0</strong> m</div></div>
+<div id="timer"></div><div id="boost"><small>BOOST</small><i><b></b></i></div>
+<div id="compass"></div><div id="perf"></div>
+</div>
+<div id="toast" hidden></div>
+<div id="touch" hidden><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button><button data-key="Space">↯</button><button data-key="KeyW">▲</button><button data-key="KeyS">▼</button></div>
+<footer><button id="credits">Map data © City of Toronto </button><span>43°38′ N &nbsp; 79°23′ W</span></footer>
+<dialog id="modal"><button id="close">Close ×</button><section id="guide"><h2>Flight deck</h2><p>W / ↑ climb · S / ↓ dive · A / D or ← / → turn. Release to level out. Hold Space for a burst of speed. Skim the centre of each orange hoop to refill boost. A collision costs 3 seconds and returns you to the last gate.</p><p>P or Escape pauses. R restarts. F toggles free flight. H hides the instruments. T changes the light. Q changes detail. V toggles the frame counter. M returns to the start menu.</p><h3>Jump to a district</h3><div id="areas"></div></section>
+<section id="legal"><h2>Map credits</h2><p>Contains information licensed under the <a href="https://open.toronto.ca/open-data-licence/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>.</p><p>Adapted City of Toronto 3D Massing, aerial imagery, terrain, transportation, green space and shoreline data. The geometry is simplified. Materials and landmark details are interpretations. For play only.</p><p>Paperplane TO · independent WebGL edition. Map attribution applies to the game world. Software notices follow.</p><pre><!--LEGAL--></pre></section></dialog>
+<script>/*code*/</script></body></html>

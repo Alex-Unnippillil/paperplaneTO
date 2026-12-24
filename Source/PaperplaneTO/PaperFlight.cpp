@@ -1,0 +1,465 @@
+#include "PaperFlight.h"
+#include "PaperData.h"
+#include "Async/Async.h"
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Containers/Queue.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "InputCoreTypes.h"
+#include "Materials/Material.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/PackageName.h"
+#include "ProceduralMeshComponent.h"
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl,PaperplaneTO,"PaperplaneTO");
+
+namespace
+{
+using FDecoded=TSharedPtr<PTO::Tile,ESPMode::ThreadSafe>;
+struct FReady
+{
+    FIntPoint Key;
+    FDecoded Payload;
+};
+struct FWork
+{
+    PTO::Data Data;
+    TQueue<FReady,EQueueMode::Mpsc> Done;
+};
+struct FResident
+{
+    FDecoded Payload;
+    TArray<TWeakObjectPtr<UMeshComponent>> Components;
+    void Unload()
+    {
+        for (const auto& Ref:Components) if (Ref.IsValid()) Ref->DestroyComponent();
+    }
+};
+
+UProceduralMeshComponent* Upload(APaperFlightPawn* Owner,UMaterialInterface* Paint,const PTO::Mesh& Mesh,PTO::Vec Centre={})
+{
+    auto* Part=NewObject<UProceduralMeshComponent>(Owner);
+    Part->SetupAttachment(Owner->GetRootComponent());
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetRelativeLocation(PTO::Unreal(Centre));
+    const int32 Size=int32(Mesh.verts.size());
+    TArray<FVector> Points,Normals;
+    TArray<FVector2D> UV,Features,Empty;
+    TArray<FColor> Colors;
+    TArray<FProcMeshTangent> Tangents;
+    TArray<int32> Triangles;
+    Points.Reserve(Size); Normals.Reserve(Size); UV.Reserve(Size); Features.Reserve(Size); Colors.Reserve(Size);
+    Tangents.Reserve(Size);
+    for (const auto& V:Mesh.verts)
+    {
+        Points.Add(PTO::Unreal(V.p-Centre));
+        const FVector Normal=PTO::Unreal(V.normal).GetSafeNormal();
+        Normals.Add(Normal);
+        UV.Emplace(V.u,V.v); Features.Emplace(double(V.surface),V.seed);
+        Colors.Add(PTO::Tint(V.tint).ToFColor(false));
+        const FVector Tangent=(FMath::Abs(Normal.Z)>.99)?FVector::RightVector:FVector::CrossProduct(Normal,FVector::UpVector).GetSafeNormal();
+        Tangents.Emplace(Tangent,true);
+    }
+    Triangles.Append(Mesh.index.data(),int32(Mesh.index.size()));
+    Part->CreateMeshSection(0,Points,Triangles,Normals,UV,Features,Empty,Empty,Colors,Tangents,false);
+    Part->SetMaterial(0,Paint);
+    Part->RegisterComponent();
+    return Part;
+}
+FIntPoint Cell(PTO::Vec Pos) { return FIntPoint(FMath::FloorToInt32(Pos.x*.001),FMath::FloorToInt32(Pos.y*.001)); }
+double DistanceSquared(FIntPoint P,PTO::Vec V)
+{
+    const double DX=P.X*1000.+500.-V.x,DY=P.Y*1000.+500.-V.y;
+    return DX*DX+DY*DY;
+}
+FRotator Heading(double Radians) { return FRotator(0.,Radians*360./PTO::Tau,0.); }
+FString TimeString(double Sec)
+{
+    const int32 Total=FMath::FloorToInt32(Sec*100.);
+    return FString::Printf(TEXT("%02d:%02d.%02d"),Total/6000,Total/100%60,Total%100);
+}
+}
+
+struct FPaperScene
+{
+    TSharedPtr<FWork,ESPMode::ThreadSafe> Work=MakeShared<FWork,ESPMode::ThreadSafe>();
+    TMap<FIntPoint,FResident> Active;
+    TSet<FIntPoint> Pending;
+    TSet<FIntPoint> Static;
+    PTO::Flight Glider;
+    FVector CameraPos=FVector::ZeroVector;
+    int32 Gate=0,Area=0,Crashes=0;
+    float Cooldown=0.f,Toast=0.f;
+    double Best=0.;
+    bool bFlying=false,bFree=false,bPaused=false,bWon=false,bInvalid=false,bCameraSet=false,bCovered=false,bSmoke=false;
+    FString Message;
+    const PTO::Data& City() const {return Work->Data;}
+    const PTO::Course& Route() const {return City().Route;}
+    PTO::Vec Target() const {return Route().gates[std::min(size_t(Gate),Route().gates.size()-1)];}
+    bool Obstacle(PTO::Vec Point) const
+    {
+        if (Point.z<City().Dem.z(Point)+.9 || Route().landmarkHit(Point,City().Dem)) return true;
+        const FIntPoint Origin=Cell(Point);
+        // Adjacent tiles can own a footprint crossing the 1 km tile seam.
+        for (int X=-1;X<=1;++X)
+            for (int Y=-1;Y<=1;++Y)
+                if (const auto* Entry=Active.Find(Origin+FIntPoint(X,Y)))
+                    if (Entry->Payload->contains(Point)) return true;
+        return false;
+    }
+    bool Inside(PTO::Vec Position) const
+    {
+        const FIntPoint Origin=Cell(Position);
+        for (int X=-1;X<=1;++X)
+            for (int Y=-1;Y<=1;++Y)
+                if (City().Tiles.Contains(Origin+FIntPoint(X,Y))) return true;
+        return false;
+    }
+    void Respawn()
+    {
+        Glider.pos=Gate?Route().gates[Gate-1]:(bFree?City().Spawns[Area]:Route().start);
+        if (bFree)
+        {
+            Glider.yaw=Area==0?PTO::course(Glider.pos,Route().gates.front()):PTO::course(Glider.pos,{});
+        }
+        else Glider.yaw=PTO::course(Glider.pos,Target());
+        Glider.pitch=0.; Glider.bank=0.; Glider.speed=42.; Glider.energy=1.; Glider.powered=false;
+        bCameraSet=false;
+    }
+};
+
+APaperFlightMode::APaperFlightMode()
+{
+    DefaultPawnClass=APaperFlightPawn::StaticClass();
+    HUDClass=APaperFlightHUD::StaticClass();
+}
+void APaperFlightMode::RestartPlayer(AController* NewPlayer)
+{
+    if (NewPlayer) RestartPlayerAtTransform(NewPlayer,FTransform::Identity);
+}
+APaperFlightPawn::APaperFlightPawn()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
+    Chase=CreateDefaultSubobject<UCameraComponent>(TEXT("Chase"));
+    Chase->SetupAttachment(RootComponent);
+    Chase->bUsePawnControlRotation=false;
+    Chase->FieldOfView=79.f;
+    auto& PP=Chase->PostProcessSettings;
+    PP.bOverride_AutoExposureMinBrightness=true; PP.AutoExposureMinBrightness=1.f;
+    PP.bOverride_AutoExposureMaxBrightness=true; PP.AutoExposureMaxBrightness=6.f;
+    PP.bOverride_BloomIntensity=true; PP.BloomIntensity=.21f;
+    PP.bOverride_VignetteIntensity=true; PP.VignetteIntensity=.21f;
+}
+void APaperFlightPawn::BeginPlay()
+{
+    Super::BeginPlay();
+    Scene=MakeShared<FPaperScene>();
+    auto& S=*Scene;
+    S.bSmoke=FParse::Param(FCommandLine::Get(),TEXT("PaperSmoke"));
+    if (!S.Work->Data.Init())
+    {
+        S.bInvalid=true;
+        UE_LOG(LogTemp,Error,TEXT("Paperplane TO archive, terrain or course failed to load"));
+        return;
+    }
+    FString SavedTime;
+    if (FFileHelper::LoadFileToString(SavedTime,*(FPaths::ProjectSavedDir()/TEXT("PaperTime.txt")))) S.Best=FCString::Atod(*SavedTime);
+    if (FPackageName::DoesPackageExist(TEXT("/Game/TOBaked/M_PaperToronto")))
+        Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/TOBaked/M_PaperToronto.M_PaperToronto"));
+    if (!Paint)
+    {
+        if (S.bSmoke) { S.bInvalid=true; return; }
+        UE_LOG(LogTemp,Warning,TEXT("Run Build-Windows.ps1 to bake the Toronto materials and Nanite geometry."));
+        Paint=UMaterial::GetDefaultMaterial(MD_Surface);
+    }
+    for (int I=-1;I<=1;++I) for (int J=-1;J<=1;++J)
+        if (FPackageName::DoesPackageExist(FString(TEXT("/Game/TOBaked/"))+PTO::BakedKey(I,J))) S.Static.Add(FIntPoint(I,J));
+
+    auto* Sun=NewObject<UDirectionalLightComponent>(this);
+    Sun->SetupAttachment(RootComponent); Sun->SetMobility(EComponentMobility::Movable);
+    Sun->SetRelativeRotation(FRotator(-24.,51.,0.));
+    Sun->SetIntensity(28.f); Sun->SetLightColor(FLinearColor(1.f,.84f,.68f));
+    Sun->SetAtmosphereSunLight(true); Sun->RegisterComponent();
+    auto* Air=NewObject<USkyAtmosphereComponent>(this);
+    Air->SetupAttachment(RootComponent); Air->RegisterComponent();
+    auto* Haze=NewObject<UExponentialHeightFogComponent>(this);
+    Haze->SetupAttachment(RootComponent); Haze->SetFogDensity(.009f); Haze->SetStartDistance(6000.f);
+    Haze->SetFogHeightFalloff(.055f); Haze->RegisterComponent();
+    auto* Sky=NewObject<USkyLightComponent>(this);
+    Sky->SetupAttachment(RootComponent); Sky->SetMobility(EComponentMobility::Movable);
+    Sky->SetRealTimeCapture(true); Sky->SetIntensity(1.12f); Sky->RegisterComponent();
+
+    PTO::Mesh Lake;
+    Lake.panel({-60000,-60000,-.4},{60000,-60000,-.4},{60000,60000,-.4},{-60000,60000,-.4},
+        0x144760,PTO::Lake,120000.,120000.);
+    Upload(this,Paint,Lake)->SetCastShadow(false);
+    const auto Backdrop=PTO::horizon(S.City().Dem);
+    if (!Backdrop.index.empty()) Upload(this,Paint,Backdrop)->SetCastShadow(false);
+    PTO::Mesh Landmarks;
+    TArray<uint8> Survey;
+    if (!PTO::ReadPayload(Survey,TEXT("Landmarks.bin")) ||
+        !PTO::surveyed(PTO::Bytes(Survey),Landmarks,&S.Work->Data.Route))
+    {
+        if (S.bSmoke) { S.bInvalid=true; return; }
+        Landmarks=PTO::landmarks(S.Route(),S.City().Dem);
+    }
+    Upload(this,Paint,Landmarks);
+    Hoop=Upload(this,Paint,PTO::hoop(S.Route().radius));
+    Hoop->SetCastShadow(false);
+    Plane=Upload(this,Paint,PTO::airplane());
+    ResetFlight(false,0);
+    S.bFlying=S.bSmoke;
+    Stream();
+    FrameCamera(0.);
+}
+
+void APaperFlightPawn::ResetFlight(bool bFree,int32 Area)
+{
+    auto& S=*Scene;
+    S.bFree=bFree; S.Area=Area; S.Gate=0; S.Crashes=0;
+    S.Glider={}; S.bWon=false; S.bPaused=false; S.bFlying=true;
+    S.Cooldown=0.f; S.Toast=0.f; S.bCovered=false;
+    S.Respawn();
+}
+void APaperFlightPawn::Stream()
+{
+    auto& S=*Scene;
+    const auto V=S.Glider.pos;
+    const auto Origin=Cell(V);
+    FReady Result;
+    if (S.Work->Done.Dequeue(Result))
+    {
+        S.Pending.Remove(Result.Key);
+        if (!Result.Payload.IsValid()) {S.bInvalid=true;return;}
+        if (DistanceSquared(Result.Key,V)<4300.*4300.)
+        {
+            auto& Resident=S.Active.Add(Result.Key);
+            Resident.Payload=Result.Payload;
+            auto& Tile=*Result.Payload;
+            const PTO::Vec Location{Result.Key.X*1000.,Result.Key.Y*1000.,0};
+            if (!Tile.terrain.index.empty()) Resident.Components.Emplace(Upload(this,Paint,Tile.terrain,Location));
+            if (S.Static.Contains(Result.Key))
+            {
+                auto* Blocks=LoadObject<UStaticMesh>(nullptr,*PTO::AssetPath(PTO::BakedKey(Result.Key.X,Result.Key.Y)));
+                if (!Blocks) { S.bInvalid=true; return; }
+                auto* Component=NewObject<UStaticMeshComponent>(this);
+                Component->SetupAttachment(RootComponent); Component->SetRelativeLocation(PTO::Unreal(Location));
+                Component->SetStaticMesh(Blocks); Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Component->SetCanEverAffectNavigation(false); Component->RegisterComponent();
+                Resident.Components.Emplace(Component);
+            }
+            else if (!Tile.buildings.index.empty()) Resident.Components.Emplace(Upload(this,Paint,Tile.buildings,Location));
+            Tile.terrain=PTO::Mesh{}; Tile.buildings=PTO::Mesh{};
+        }
+    }
+    for (auto It=S.Active.CreateIterator();It;++It)
+        if (DistanceSquared(It.Key(),V)>4300.*4300.) { It.Value().Unload(); It.RemoveCurrent(); }
+
+    S.bCovered=true;
+    TArray<FIntPoint> Candidates;
+    for (int X=-4;X<=4;++X) for (int Y=-4;Y<=4;++Y)
+    {
+        const FIntPoint K=Origin+FIntPoint(X,Y);
+        if (!S.City().Tiles.Contains(K) || S.Active.Contains(K)) continue;
+        if (DistanceSquared(K,V)<1800.*1800.) S.bCovered=false;
+        if (DistanceSquared(K,V)<3900.*3900. && !S.Pending.Contains(K)) Candidates.Add(K);
+    }
+    Candidates.Sort([&](FIntPoint A,FIntPoint B){return DistanceSquared(A,V)<DistanceSquared(B,V);});
+    for (FIntPoint Key:Candidates)
+    {
+        if (S.Pending.Num()>=3) break;
+        S.Pending.Add(Key);
+        const auto Work=S.Work;
+        const bool bMakeBlocks=!S.Static.Contains(Key);
+        const PTO::Record Record=S.City().Tiles.FindChecked(Key);
+        Async(EAsyncExecution::ThreadPool,[Work,Key,bMakeBlocks,Record]()
+        {
+            auto Payload=MakeShared<PTO::Tile,ESPMode::ThreadSafe>();
+            FReady Ready{Key,FDecoded()};
+            if (Work->Data.Decode(Record,*Payload,bMakeBlocks)) Ready.Payload=Payload;
+            Work->Done.Enqueue(MoveTemp(Ready));
+        });
+    }
+}
+void APaperFlightPawn::FrameCamera(double Dt)
+{
+    auto& S=*Scene;
+    const auto& F=S.Glider;
+    const auto Nose=F.nose();
+    const FVector P=PTO::Unreal(F.pos);
+    Plane->SetWorldLocationAndRotation(P,FRotator(F.pitch*360./PTO::Tau,F.yaw*360./PTO::Tau,F.bank*360./PTO::Tau));
+    const PTO::Vec Offset{-std::sin(F.yaw)*8.,-std::cos(F.yaw)*8.,2.45-Nose.z*5.};
+    FVector Ideal=PTO::Unreal(F.pos+Offset);
+    for (int I=1;I<=8;++I)
+    {
+        if (!S.Obstacle(F.pos+Offset*(I/8.))) continue;
+        Ideal=PTO::Unreal(F.pos+Offset*(std::max(1,I-1)/8.));
+        break;
+    }
+    const double Blend=1.-std::exp(-Dt*17.);
+    S.CameraPos=S.bCameraSet?FMath::Lerp(S.CameraPos,Ideal,Blend):Ideal;
+    S.bCameraSet=true;
+    FRotator Facing=(P+PTO::Unreal(Nose)*14.+FVector(0,0,180)-S.CameraPos).Rotation();
+    Facing.Roll=F.bank*8.;
+    Chase->SetWorldLocationAndRotation(S.CameraPos,Facing);
+    Chase->SetFieldOfView(float(76.+F.speed*.125));
+    Hoop->SetVisibility(!S.bFree && !S.bWon);
+    if (!S.bFree && !S.bWon)
+    {
+        const auto Prev=S.Gate?S.Route().gates[S.Gate-1]:S.Route().start;
+        Hoop->SetWorldLocationAndRotation(PTO::Unreal(S.Target()),Heading(PTO::course(Prev,S.Target())));
+    }
+}
+
+void APaperFlightPawn::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    auto* PC=Cast<APlayerController>(GetController());
+    if (!Scene || !PC) return;
+    auto& S=*Scene;
+    auto Press=[PC](const FKey& K){return PC->WasInputKeyJustPressed(K);};
+    auto Held=[PC](const FKey& K){return PC->IsInputKeyDown(K);};
+    if (!GIsEditor && Press(EKeys::Escape)) { FPlatformMisc::RequestExit(false,TEXT("PaperplaneTO")); return; }
+    if (S.bInvalid) return;
+    if (Press(EKeys::P) || Press(EKeys::Gamepad_Special_Right)) S.bPaused=!S.bPaused;
+    if (Press(EKeys::R) || Press(EKeys::Gamepad_FaceButton_Left)) ResetFlight(S.bFree,S.Area);
+    if (Press(EKeys::F) || Press(EKeys::Gamepad_FaceButton_Top)) ResetFlight(!S.bFree,0);
+    const FKey Places[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+    for (int I=0;I<FMath::Min(9,S.City().Spawns.Num());++I) if (Press(Places[I])) ResetFlight(true,I);
+    if (Press(EKeys::Enter)||Press(EKeys::SpaceBar)||Press(EKeys::W)||Press(EKeys::Gamepad_FaceButton_Bottom))
+    {
+        if (S.bWon) ResetFlight(false,0);
+        S.bFlying=true;
+    }
+    Stream();
+    if (!S.bCovered || !S.bFlying || S.bPaused || S.bWon || S.bInvalid) {FrameCamera(0.); return;}
+    const double Dt=FMath::Min(.1,double(DeltaSeconds));
+    if (S.Cooldown>0.f)
+    {
+        S.Cooldown-=float(Dt);
+        if (S.Cooldown<=0.f) {S.Respawn();FrameCamera(0.);}
+        return;
+    }
+    S.Toast-=float(Dt);
+    auto Axis=[PC](const FKey& Key)
+    {
+        const double V=PC->GetInputAnalogKeyState(Key);
+        return FMath::Abs(V)<.12?0.:V;
+    };
+    const double Turn=int(Held(EKeys::D)||Held(EKeys::Right))-int(Held(EKeys::A)||Held(EKeys::Left))+Axis(EKeys::Gamepad_LeftX);
+    const double Lift=int(Held(EKeys::W)||Held(EKeys::Up))-int(Held(EKeys::S)||Held(EKeys::Down))+Axis(EKeys::Gamepad_LeftY);
+    const bool bBoost=Held(EKeys::SpaceBar)||Held(EKeys::Gamepad_FaceButton_Bottom)||Axis(EKeys::Gamepad_RightTriggerAxis)>.45;
+    const int N=FMath::Max(1,FMath::CeilToInt32(Dt*120.));
+    auto& F=S.Glider;
+    for (int I=0;I<N;++I)
+    {
+        const PTO::Vec Prev=F.pos;
+        F.step(Dt/N,Turn,Lift,bBoost);
+        const bool bOutside=!S.Inside(F.pos);
+        if (S.Obstacle(F.pos) || bOutside)
+        {
+            F.pos=Prev; ++S.Crashes; F.elapsed+=3.;
+            S.Cooldown=1.2f; S.Message=bOutside?TEXT("MAP EDGE"):TEXT("HARD LANDING");
+            break;
+        }
+        if (S.bFree || PTO::nearest(Prev,F.pos,S.Target())>S.Route().radius) continue;
+        ++S.Gate; S.Toast=1.45f; F.energy=1.;
+        if (S.Gate==int32(S.Route().gates.size()))
+        {
+            S.bWon=true;
+            if (S.Best<=0. || S.Best>F.elapsed)
+            {
+                S.Best=F.elapsed;
+                FFileHelper::SaveStringToFile(FString::SanitizeFloat(S.Best),*(FPaths::ProjectSavedDir()/TEXT("PaperTime.txt")));
+            }
+            break;
+        }
+    }
+    FrameCamera(Dt);
+    if (S.bSmoke && F.elapsed>2. && S.Active.Num()>=2 && S.Crashes==0 && (F.pos-S.Route().start).len()>55.)
+    {
+        FString RunID;
+        FParse::Value(FCommandLine::Get(),TEXT("PaperSmokeId="),RunID);
+        const FString Proof=FString::Printf(TEXT("PTO_SMOKE_OK %s %d tiles, %d gates, %.2fm travelled"),*RunID,S.Active.Num(),
+            int32(S.Route().gates.size()),(F.pos-S.Route().start).len());
+        FFileHelper::SaveStringToFile(Proof,*(FPaths::ProjectSavedDir()/TEXT("PaperSmoke.ok")));
+        UE_LOG(LogTemp,Display,TEXT("%s"),*Proof);
+        FPlatformMisc::RequestExit(false,TEXT("PaperplaneTO"));
+    }
+}
+void APaperFlightHUD::DrawHUD()
+{
+    Super::DrawHUD();
+    if (!Canvas || !PlayerOwner || !GEngine) return;
+    const auto* Pawn=Cast<APaperFlightPawn>(PlayerOwner->GetPawn());
+    if (!Pawn || !Pawn->Scene) return;
+    const auto& S=*Pawn->Scene;
+    const float W=float(Canvas->SizeX),H=float(Canvas->SizeY);
+    const float U=FMath::Max(.5f,FMath::Min(W/1440.f,H/850.f)),X=W*.035f;
+    const FLinearColor White(.99f,.98f,.94f),Gold(1.f,.52f,.16f),Mint(.27f,.89f,.78f),Ink(.005f,.016f,.03f,.82f);
+    auto Write=[&](const FString& Text,float PX,float PY,float Scale,FLinearColor Color,bool bCenter=false)
+    {
+        float TW=0,TH=0;
+        GetTextSize(Text,TW,TH,GEngine->GetMediumFont(),U*Scale);
+        DrawText(Text,Color,PX-(bCenter?.5f*TW:0),PY,GEngine->GetMediumFont(),U*Scale,false);
+    };
+    if (S.bInvalid)
+    {
+        Write(TEXT("Toronto data failed to load. Check the project log."),W*.5f,H*.48f,1.4f,White,true);return;
+    }
+    const auto& F=S.Glider;
+    const auto Count=int32(S.Route().gates.size());
+    DrawRect(Ink,X,32*U,306*U,90*U);
+    DrawRect(Gold,X,32*U,4*U,90*U);
+    Write(TEXT("P A P E R P L A N E    /    T O"),X+19*U,47*U,1.07f,Mint);
+    Write(S.bFree?S.City().Areas[S.Area]:FString::Printf(TEXT("GATE    %02d / %02d"),FMath::Min(S.Gate+1,Count),Count),X+19*U,73*U,1.55f,White);
+    const float Right=W-X-260*U;
+    DrawRect(Ink,Right,32*U,260*U,90*U);
+    Write(S.bFree?TEXT("FREE FLIGHT"):TimeString(F.elapsed),Right+18*U,44*U,1.74f,White);
+    Write(FString::Printf(TEXT("BEST    %s"),S.Best>0?*TimeString(S.Best):TEXT("--:--.--")),Right+18*U,84*U,1.f,Gold);
+    if (S.bFlying && !S.bWon && !S.bPaused && S.bCovered && !S.bFree && S.Cooldown<=0.f)
+    {
+        const double Delta=std::remainder(PTO::course(F.pos,S.Target())-F.yaw,PTO::Tau);
+        const float Offset=float(PTO::clamp(Delta,-1.,1.)*200.);
+        const FString Cue=FString::Printf(TEXT("%s  %dm  %s"),
+            Delta<-.3?TEXT("<"):TEXT(""),int((F.pos-S.Target()).len()),Delta>.3?TEXT(">"):TEXT(""));
+        DrawRect(Ink,W*.5f+(Offset-66)*U,44*U,132*U,39*U);
+        Write(Cue,W*.5f+Offset*U,53*U,1.12f,Gold,true);
+        const double DZ=S.Target().z-F.pos.z;
+        if (FMath::Abs(DZ)>20.)
+            Write(FString::Printf(TEXT("%s  %dm"),DZ>0.?TEXT("CLIMB"):TEXT("DIVE"),int(FMath::Abs(DZ))),
+                W*.5f+Offset*U,90*U,.91f,White,true);
+        if (S.Toast>0.f) Write(TEXT("GATE CLEARED   +   BOOST"),W*.5f,H*.21f,1.35f,White,true);
+    }
+    DrawRect(Ink,X,H-123*U,365*U,83*U);
+    Write(FString::Printf(TEXT("%3d km/h      %3d m AGL"),int(F.speed*3.6),int(std::max(0.,F.pos.z-S.City().Dem.z(F.pos)))),X+17*U,H-110*U,1.43f,White);
+    DrawRect(FLinearColor(.22f,.29f,.3f),X+17*U,H-67*U,330*U,7*U);
+    DrawRect(F.powered?Gold:Mint,X+17*U,H-67*U,330*U*float(F.energy),7*U);
+    Write(TEXT("R   Restart      F   Mode      P   Pause      Esc   Quit"),W-X-440*U,H-78*U,1.f,White);
+    if (!S.bFlying || S.bPaused || S.bWon || !S.bCovered || S.Cooldown>0.f)
+    {
+        const bool bWait=!S.bCovered;
+        const FString Title=bWait?TEXT("LOADING TORONTO"):S.bWon?TEXT("CIRCUIT COMPLETE"):S.bPaused?TEXT("ON HOLD"):
+            S.Cooldown>0.f?S.Message:FString(TEXT("FLY TORONTO"));
+        DrawRect(Ink,W*.5f-407*U,H*.26f,814*U,181*U);
+        Write(Title,W*.5f,H*.26f+17*U,2.45f,White,true);
+        const FString Sub=bWait?TEXT("Streaming nearby city blocks"):S.bWon?TimeString(F.elapsed)+TEXT("    /    ENTER TO REPLAY"):
+            S.bPaused?TEXT("P   RESUME"):S.Cooldown>0.f?TEXT("RETURNING TO CHECKPOINT    +3s"):TEXT("ENTER   Launch circuit      F   Free flight      1-9   Jump to district");
+        Write(Sub,W*.5f,H*.26f+82*U,1.17f,Gold,true);
+        Write(TEXT("A / D    Turn      W    Climb      S    Dive      SPACE    Boost"),W*.5f,H*.26f+125*U,1.1f,White,true);
+        DrawRect(Ink,0,H-30*U,W,30*U);
+        Write(TEXT("Contains information licensed under the Open Government Licence \u2013 Toronto     |     open.toronto.ca/open-data-licence/"),W*.5f,H-25*U,.85f,White,true);
+    }
+}

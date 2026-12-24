@@ -1,0 +1,44 @@
+# Toronto terrain and ground vectors
+
+Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/).
+
+## Geography
+
+The flight origin is latitude 43.642566° N, longitude 79.387057° W. Plan coordinates are metres east and grid north of (630090.916737, 4833438.603139) in WGS 84 / UTM 17N (EPSG 32617). The local metric grid preserves neighbourhood scale, with the usual small projection distortions. Coordinates are rounded to 0.1 m for transport. That precision does not imply decimetre survey accuracy.
+
+| Source | Use | Snapshot or observation |
+|---|---|---|
+| [Triangular Irregular Network](https://open.toronto.ca/dataset/triangular-irregular-network-tin/) | 2,628,358 triangles from a 2.5 m bare-earth LiDAR product, sampled by barycentric interpolation onto the game grid | 2023 LiDAR, released September 2024 |
+| [Regional Municipal Boundary](https://open.toronto.ca/dataset/regional-municipal-boundary/) | Outer footprint | 2019 distribution of historical administrative geometry |
+| [Waterbodies and Rivers](https://open.toronto.ca/dataset/topographic-mapping-waterbodies-and-rivers/) | Lake Ontario, harbour, islands, channels and inland water | September 2026 distribution |
+| [Green Spaces](https://open.toronto.ca/dataset/green-spaces/) | Greenspace outlines excluding building grounds and civic squares | December 2026 distribution |
+| [Toronto Centreline](https://open.toronto.ca/dataset/toronto-centreline-tcl/) | Existing road, lane and expressway alignments | December 2026 distribution |
+| [Topographic Mapping – Railway](https://open.toronto.ca/dataset/topographic-mapping-railway/) | Surface tracks including streetcars | November 2026 distribution |
+| [OurAirports](https://ourairports.com/data/) | CYTZ active runway centreline endpoints and widths, public domain | December 2026 download |
+
+File dates refer to publication snapshots. Individual surveys and features can be older. The City does not endorse this game. Never use this data for flight planning or navigation.
+
+## Rendering assumptions
+
+- Ground relief uses 32 m samples. The original MTM 10 coordinates (EPSG 2952) are transformed into the same local UTM frame as the buildings. The reference for zero is 74.7 m CGVD2013, an approximate lake level. Negative or missing heights are clamped to zero. Narrow valleys, seawalls, terrain under structures and cliff edges can be smoothed or misplaced.
+- The land mask uses the mapped lake, inner harbour and several connected channels. The older municipal boundary can expand by up to 250 m near mapped coastal water to include newer waterfront features. The land footprint is about 636 km² and includes inland waterways as an overlay. Beyond city limits the game has no regional land model.
+- Shoreline simplification tolerance is 0.55 m, inland water 1.4 m, greenspace 1.25 m, roads 0.65 m and tracks 0.5 m. Surface polygons are clipped at grid lines with holes split before packing. Tiny fragments can disappear. Some source layers overlap.
+- Street widths are assigned from road classes. Rail and streetcar widths are approximate. Road, rail and runway lines have intermediate nodes spaced under 20 m so they can follow relief. Bridges, viaducts, tunnel grades, track switches, sidewalks and curb shapes are not individually modelled. Green-space polygons include recreation land, cemeteries and some utility corridors.
+
+## Rebuild the source layers
+
+The game loads packed assets. These commands are for regenerating the map, and are unnecessary for play. Run in a clean Python 3.12 environment from the repository root.
+
+```sh
+python -m pip install numpy==2.5.5 shapely==2.2.0 pyproj==3.8.0 pyshp==3.2.0
+python Tools/ground/download.py work/ground
+python Tools/ground/terrain.py work/ground/tin.zip Content/City/Terrain.bin
+python Tools/ground/ground.py work/ground work/ground.jsonl
+python Tools/ground/check.py work/ground.jsonl Content/City/Terrain.bin
+```
+
+The downloader reuses existing files and verifies the SHA-256 values recorded in [sources.json](../Tools/ground/sources.json). Providers refresh several files frequently. To adopt a later release, check source provenance and schema changes, then use `--accept-updates` on the download command. Geographic results may change. After generating the building input, run the city packer from the project root.
+
+`Terrain.bin` stores five signed little-endian 32-bit integers followed by 1,569,249 signed little-endian 16-bit heights in centimetres. The header contains the origin (-22528, -9216), spacing (32), width (1441), and height (1089). X varies fastest, then Y increases northward. The downtown reference height at (0,0) is 4.79 m above the assumed lake level.
+
+`work/ground.jsonl` has one array per line, with feature type, full width in metres (zero for polygons) and a sequence of [east, north] coordinates. Rings are counterclockwise with an implicit closing edge. Complete rectangular cells begin at the southwest corner. The packer splits those on the southwest-to-northeast diagonal.

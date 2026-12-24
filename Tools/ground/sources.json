@@ -1,0 +1,30 @@
+{
+  "roads.gpkg": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/1d079757-377b-4564-82df-eb5638583bfb/resource/6bb36aba-9747-4255-abb6-b8754fc23c0f/download/centreline-version-2-4326.gpkg",
+    "sha256": "d2f286bd64ce1c1946d522d15de813aa138458d34b9c6b1d56707e92b01c7508"
+  },
+  "water.zip": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/f352a9e9-4077-4c59-b0a9-f35a56fb24be/resource/271fec4b-e7ab-44fa-a558-685323f6fad7/download/water-body-4326.zip",
+    "sha256": "105df42f8236e9448bc2bd417c2a79b00283b86dfd42d5403d178b5711442b86"
+  },
+  "rail.zip": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/fde8eacd-9c79-459e-b917-6b80ca34b28a/resource/9bc0201a-d157-49fb-b36d-4ddc0a4e2659/download/railway-4326.zip",
+    "sha256": "d2575062c98d49b3dd5870e3794dfa6abe9951f524045dafe85a3d59b63df7cf"
+  },
+  "park.zip": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/9a284a84-b9ff-484b-9e30-82f22c1780b9/resource/75caaa71-0a7b-4f89-a573-7cfe07c1aa3d/download/green-spaces-4326.zip",
+    "sha256": "58e5f1aadcbada82e6b2fe01a11977757f2568938f64b5e30c82f3cc3d8a0f7d"
+  },
+  "boundary.zip": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/41bf97f0-da1a-46a9-ac25-5ce0078d6760/download/toronto-boundary-wgs84.zip",
+    "sha256": "7c4b32f9d4532eedcb5f533973d6b55f27370dad7b2fa91b03cfb7942e8d0a4f"
+  },
+  "tin.zip": {
+    "url": "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/4ab91af6-6b08-4318-aee0-87f163891e53/resource/6877e492-e416-4ce0-bff1-37ffbcc53409/download/triangular-irregular-network.zip",
+    "sha256": "268bf5094437d942ecca5e521368affa58623427a22ff1e4c4bcebbf9f4a1cb6"
+  },
+  "runways.csv": {
+    "url": "https://davidmegginson.github.io/ourairports-data/runways.csv",
+    "sha256": "95fd8290f8ab0170ab63940bdb17a4a6c8dbffe12e9cf381a583cccc1541de68"
+  }
+}

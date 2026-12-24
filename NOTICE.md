@@ -1,5 +1,11 @@
-# Paperplane TO • Data and credits
+# Paperplane TO credits
 
 Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/).
 
-The City of Toronto provides the [3D Massing model](https://open.toronto.ca/dataset/3d-massing/) and [orthorectified aerial imagery](https://open.toronto.ca/dataset/web-map-services/). This game reprojects, simplifies and triangulates municipal geometry for real-time flight. Imagery is resampled to the local grid. Landmark reconstructions, flight rules, colours, materials, lights and any approximations are our own. This game is unaffiliated with the City. Map data is for entertainment and cannot be used for navigation or survey work.
+The City of Toronto provides the [3D Massing model](https://open.toronto.ca/dataset/3d-massing/), including the CN Tower, Rogers Centre and City Hall models, as well as [aerial photography](https://open.toronto.ca/dataset/web-map-services/), bare-earth terrain, municipal boundaries, surface water, street alignments, tracks and green spaces. The [building notes](Docs/Buildings.md) and [ground notes](Docs/Ground.md) identify the datasets and transformations.
+
+The game reprojects, simplifies and triangulates municipal geometry. It adjusts landmark base heights to fit the terrain grid. The imagery comes from the [City orthophoto service](https://gis.toronto.ca/arcgis/rest/services/basemap/cot_ortho/MapServer). The importer resamples that imagery onto two metric grids. [OurAirports](https://ourairports.com/data/) supplied public-domain runway geometry for Billy Bishop Toronto City Airport.
+
+Flight rules, colours, materials and lighting are artistic choices. The City does not endorse this project. The map is for entertainment. Do not use it for navigation, surveying or flight planning.
+
+The browser build bundles Three.js and fflate. Their software licence notices appear under **Map data** on the menu and in the HTML. Unreal Engine is obtained separately from Epic Games.

@@ -1,0 +1,28 @@
+{
+  "features": {
+    "building": 484044,
+    "motorway": 2322,
+    "road": 47132,
+    "rail": 7483,
+    "runway": 2,
+    "land": 626146,
+    "water": 23912,
+    "park": 158807
+  },
+  "details": {
+    "plan_vertices": 7167940,
+    "roof_and_surface_triangles": 4078926,
+    "landmark_components_replaced": 10
+  },
+  "tiles": 731,
+  "busiest_tile": [
+    [
+      [
+        5,
+        5
+      ],
+      3672
+    ]
+  ],
+  "bytes": 25342982
+}
