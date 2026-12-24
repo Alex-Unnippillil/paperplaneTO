@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {Atlas,Glider,yawTo,distance,cameraArm,ease} from './world.js';
+import {download,fetchMap} from './download.js';
 import {Weather,modes,precipitation} from './weather.js';
 import {harbor} from './harbor.js';
 import {settings} from './layers.js';
@@ -15,11 +16,8 @@ const timeStr=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')+'
 function decode(raw){
  const s=atob(raw),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a;
 }
-async function assets(){
+async function localAssets(){
  if(PACK)return PACK.map((bytes,i)=>{const data=decode(bytes);PACK[i]=null;return data});
- if(location.protocol!=='file:')return Promise.all(FILES.map(async f=>{
-  const r=await fetch('Content/City/'+f);if(!r.ok)throw Error('Could not load '+f);return new Uint8Array(await r.arrayBuffer())
- }));
  status('Load the Toronto map');
  $('problem').textContent='Select the Content/City folder from the project. Files stay on your device.';$('choose').hidden=false;
  return new Promise((resolve)=>{
@@ -32,13 +30,14 @@ async function assets(){
  });
 }
 async function texture(d,software=false,limit=8192){
- const blob=new Blob([d],{type:'image/jpeg'});
+ const mip=d[0]===82&&d[1]===73&&d[2]===70&&d[3]===70;
+ const blob=new Blob([d],{type:mip?'image/webp':'image/jpeg'});
  // The three source orthophotos are landscape, all at least 6400 px wide.
  // Ask the decoder for the final width before allocating any GPU textures.
  let t;
- if(limit<=4096&&typeof createImageBitmap==='function'){
+ if((mip||limit<=4096)&&typeof createImageBitmap==='function'){
   try{
-   const image=await createImageBitmap(blob,{resizeWidth:limit,resizeQuality:'high',imageOrientation:'flipY'});
+   const image=await createImageBitmap(blob,{...(!mip&&{resizeWidth:limit,resizeQuality:'high'}),imageOrientation:'flipY'});
    t=new T.Texture(image);t.flipY=false;t.needsUpdate=true;
   }catch{} // Fall through for engines without bitmap resampling.
  }
@@ -55,26 +54,47 @@ async function texture(d,software=false,limit=8192){
  t.colorSpace=T.SRGBColorSpace;t.anisotropy=software?2:8;return t;
 }
 async function boot(){
- const [first,second,third,grid,near,region,models,fine,stable,canopy]=await assets();
- const data=new Uint8Array(first.length+second.length+third.length);
- data.set(first);data.set(second,first.length);data.set(third,first.length+second.length);
- status('Building the waterfront');await waitFrame();
+ let network=0,cells=0,lastProgress=-1;
+ const show=(n,label)=>{
+  const pct=Math.floor(n);
+  if(pct<=lastProgress)return;
+  lastProgress=pct;$('percent').textContent=pct+'%';$('meter').value=pct;status(label);
+ };
+ const progress=()=>show(network*61+cells*.24,network<1?'Loading the Toronto map':'Building the skyline');
+ await waitFrame();
  const renderer=new T.WebGLRenderer({canvas:$('flight'),alpha:false,antialias:true,powerPreference:'high-performance'});
  const gl=renderer.getContext(),dbg=gl.getExtension('WEBGL_debug_renderer_info');
  const software=Boolean(dbg&&/swiftshader|llvmpipe|software/i.test(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)));
- const atlas=new Atlas(data,grid,WORLD),pilot=new Glider(WORLD),scene=new T.Scene();
+ const pilot=new Glider(WORLD),scene=new T.Scene();
  const cam=new T.PerspectiveCamera(60,innerWidth/innerHeight,.6,38000);cam.up.set(0,0,1);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
  const maxDimension=Math.min(renderer.capabilities.maxTextureSize,software?3072:matchMedia('(pointer:coarse)').matches?4096:8192);
- const photos=[];
- for(const bytes of [near,region,fine])photos.push(await texture(bytes,software,maxDimension));
- const [downtown,regionMap,islands]=photos;
- const env=environment(scene,renderer,WORLD,downtown,regionMap,islands);
- atlas.setLandmarks(landmarks(models,scene));
- const landscape=await horizon(new Atlas(stable,grid,WORLD,true),scene,env.material,pc=>status('Preparing Toronto · '+pc+'%'));
+ const env=environment(scene,renderer,WORLD,null,null,null);
+ let landscape;
+ async function prepare(grid,stable){
+  landscape=await horizon(new Atlas(stable,grid,WORLD,true),scene,env.material,pc=>{cells=pc;progress()},WORKER,grid);
+ }
+ const hosted=!PACK&&location.protocol!=='file:';
+ const bundle=hosted?await fetchMap(FILES,SITE,x=>{network=x;progress()},prepare):await localAssets();
+ if(!hosted){network=1;progress();await prepare(bundle[3],bundle[8])}
+ const data=new Uint8Array(bundle[0].length+bundle[1].length+bundle[2].length);
+ for(let i=0,offset=0;i<3;i++){data.set(bundle[i],offset);offset+=bundle[i].length;bundle[i]=null}
+ const grid=bundle[3],atlas=new Atlas(data,grid,WORLD);
+ atlas.setLandmarks(landmarks(bundle[6],scene));
+ atlas.prewarm(WORLD.start);
+ const slots=['aerial','regional','detailed'],photos=[4,5,7];
+ for(const [i,slot] of slots.entries()){
+  show(86+i*2,'Laying down aerial imagery');
+  const photo=await texture(bundle[photos[i]],software,maxDimension);
+  env.uniforms[slot].value=photo;renderer.initTexture(photo);
+ }
+ show(92,'Planting the canopy');await waitFrame();
+ const canopy=bundle[9];
+ bundle.length=0;
  const climate=new Weather(),rain=precipitation(scene,env.uniforms);
  const forest=trees(canopy,atlas,scene,env.uniforms);
+ show(95,'Preparing the harbour');await waitFrame();
  const reflections=harbor(scene,renderer,env.uniforms);
  const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
  let arm=1,treeX=Infinity,treeY=Infinity;
@@ -86,6 +106,34 @@ async function boot(){
  const keys=new Set();let state='ready',last=0,now=0,day=0,hud=true,counter=false,toastLeft=0,camYaw=pilot.yaw,camPitch=0,frames=0,ft=0;
  let high=!software&&matchMedia('(pointer:fine)').matches;
  const mobile=matchMedia('(pointer:coarse)').matches;
+ // A failed optional upgrade leaves the base layer playable. Only one
+ // decoded replacement and one temporary shader sampler are needed.
+ const upgrades=hosted&&SITE?[0,2,1]:[];
+ let updating=false,blending=-1;
+ async function refine(){
+  if(!high||updating||blending>=0||!upgrades.length||lost||document.hidden||streets.busy)return;
+  updating=true;
+  const i=upgrades.shift(),name=FILES[photos[i]];
+  try{
+   const bytes=await download(name,SITE[name],undefined,true);
+   if(!high||lost){upgrades.unshift(i);return}
+   const next=await texture(bytes,software,maxDimension);
+   if(lost){next.dispose();upgrades.unshift(i);return}
+   renderer.initTexture(next);
+   env.uniforms.nextPhoto.value=next;env.uniforms.photoSlot.value=i+1;
+   env.uniforms.photoMix.value=0;blending=i;
+  }catch(e){console.warn('Keeping the base aerial layer for '+name,e.message)}
+  finally{updating=false}
+ }
+ function blend(dt){
+  if(blending<0)return;
+  const u=env.uniforms;
+  u.photoMix.value=Math.min(1,u.photoMix.value+dt*1.15);
+  if(u.photoMix.value<1)return;
+  const slot=u[slots[blending]],previous=slot.value;
+  slot.value=u.nextPhoto.value;u.photoSlot.value=0;u.nextPhoto.value=null;
+  previous.dispose();previous.image.close?.();blending=-1;
+ }
  const offsets=[new V(),new V()],trails=offsets.map(()=>{
    const line=new T.Line(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(36*3),3)),new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.35,depthWrite:false}));line.frustumCulled=false;scene.add(line);return line;
  });
@@ -113,7 +161,7 @@ async function boot(){
  }
  function flash(str){$('toast').textContent=str;$('toast').hidden=false;toastLeft=1.45}
  function snap(){
-  arm=1;treeX=Infinity;updateRange();renderer.shadowMap.needsUpdate=true;
+  atlas.prewarm(pilot.pos);arm=1;treeX=Infinity;updateRange();renderer.shadowMap.needsUpdate=true;
   camYaw=pilot.yaw;camPitch=pilot.pitch;
   for(const l of trails)l.userData.empty=true;
   reflections.invalidate();streets.refresh(pilot.pos[0],pilot.pos[1],true,pilot.yaw,pilot.speed);streets.process(true);
@@ -195,6 +243,7 @@ async function boot(){
   }
  }
  function draw(dt){
+  blend(dt);
   const pos=new V(...pilot.pos),menu=state==='ready';
   plane.position.copy(pos);plane.rotation.set(pilot.pitch,pilot.bank,-pilot.yaw,'ZXY');
   plane.visible=!menu||innerWidth>560;plane.updateMatrixWorld();
@@ -242,7 +291,10 @@ async function boot(){
   if(state==='play'){control(dt);if(state==='play')displays()}
   if((toastLeft-=dt)<=0)$('toast').hidden=true;
   frames++;if(ms-ft>600){$('perf').textContent=Math.round(frames*1000/(ms-ft))+' FPS';frames=0;ft=ms}
-  if(state==='play'||(state==='ready'&&!software)||streets.busy||renderOnce){draw(dt);renderOnce=false}
+  if(!document.hidden){
+   if(state==='play'||(state==='ready'&&!software)||streets.busy||blending>=0||renderOnce){draw(dt);renderOnce=false}
+   if(upgrades.length&&!updating&&blending<0&&high)refine();
+  }
   requestAnimationFrame(frame);
  }
  let renderOnce=true,lost=false;
@@ -253,12 +305,19 @@ async function boot(){
  renderer.domElement.addEventListener('webglcontextrestored',()=>{
   lost=false;$('loader').hidden=true;quality();renderOnce=true;
  });
- quality();menu();draw(0);$('loader').hidden=true;last=performance.now();
+ quality();menu();show(98,'Warming up the flight camera');await waitFrame();
+ draw(0);show(100,'Ready for takeoff');await waitFrame();
+ $('loader').hidden=true;last=performance.now();
  $('perf').hidden=true;
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,mode:()=>state};
+ if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
  requestAnimationFrame(frame);
 }
-boot().catch(e=>{console.error(e);status('Could not open Paperplane TO');$('problem').textContent=e.message+' • Use a current browser with WebGL 2 enabled.'});
+on('retry',()=>location.reload());
+boot().catch(e=>{
+ console.error(e);$('loader').hidden=false;status('Could not open Paperplane TO');
+ $('problem').textContent=e.message;$('retry').hidden=false;
+ $('meter').hidden=$('percent').hidden=true;
+});

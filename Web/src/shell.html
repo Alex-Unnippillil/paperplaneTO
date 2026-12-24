@@ -1,9 +1,32 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Paperplane TO • Toronto</title><style>/*css*/</style></head>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#10263c"><meta name="description" content="Fly a paper airplane over Toronto. Chase 14 gates or explore the waterfront, downtown and the Islands in your browser."><link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 44 38' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 13 43 1 24 35 18 21Z' fill='%23ff6c36'/%3E%3Cpath d='M1 13 43 1 18 21Z' fill='%23ffd3b8'/%3E%3C/svg%3E"><title>Paperplane TO • Toronto</title><style>/*css*/</style></head>
 <body>
 <canvas id="flight" aria-label="Paper plane flying above Toronto"></canvas>
 <div id="shade"></div>
 <header><div class="brand"><svg viewBox="0 0 44 38" width="40" aria-hidden="true"><path d="M1 13 43 1 24 35 18 21Z" fill="#ff6c36"/><path d="m18 21 25-20L12 17" fill="#fff"/><path d="m18 21 2 7-8 4V17Z" fill="#943315"/></svg>PAPERPLANE <b>TO</b></div><div id="topinfo">TORONTO &nbsp; / &nbsp; CANADA</div><button id="pause" aria-label="Pause flight" hidden><span class="bars"></span></button></header>
-<div id="loader"><strong id="status">Preparing the skyline</strong><div class="bar"><i></i></div><span id="problem"></span><label id="choose" hidden>Select Content / City folder<input type="file" id="pick" webkitdirectory multiple></label></div>
+<div id="loader">
+ <div class="approach">
+  <div class="tag">TORONTO &nbsp; / &nbsp; CANADA</div>
+  <svg class="silhouette" viewBox="0 0 640 168" role="img" aria-label="Paper plane flying over the Toronto skyline">
+   <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#88bbd6"/><stop offset="1" stop-color="#f5bfa2"/></linearGradient>
+    <linearGradient id="light"><stop stop-color="#90b8cc" stop-opacity="0"/><stop offset=".3" stop-color="#accddf"/><stop offset=".72" stop-color="#ffb482"/><stop offset="1" stop-color="#ffbf8e" stop-opacity="0"/></linearGradient>
+   </defs>
+   <circle cx="412" cy="108" r="43" fill="#ffae7e" opacity=".13"/>
+   <path fill="none" stroke="#aacfe4" stroke-opacity=".48" stroke-dasharray="3 6" d="M16 91C105 72 75 7 157 14S315 134 496 30"/>
+   <g fill="url(#sky)" opacity=".23"><path d="M22 145v-9h27v-10h26v-23h26v23h14V89h15v48h18v-19h16v15h22v-27h19v24h50V91h19v27h32v-13h80v14h45V80h25v37h16v-8h17v23h24v-29h18v32h18v-10h11v14h37v6z"/></g>
+   <path fill="#10263a" stroke="url(#light)" stroke-width="1.6" stroke-linejoin="round" d="M4 145h64v-17h21v-12h13v21h27v-12h11V98h14v33h17v-13h9v11q41-45 85 0h11l6-53-9-5-1-8 10-3 2-33 2 33 10 3-1 8-9 5 6 61h9V94h12v43h8V82h17v41h9V96h14v22h9V70h5v-9h8v9h5v65h9V94h24v46h19v-13h13V98h13v36h16v-21h17v24h11v-15h15v17h33v6h83"/>
+   <path stroke="#ffb88e" d="M284 17v39m-12 9h24m-16 8h10m-62 45v15m-32-7q32-29 62 0m118-40v25m7-23v17m-55 5v15"/>
+   <path d="M5 145H634m-458 8h139m22 2h104m-270 3h54m46 0h86m42 4h36" stroke="url(#light)" stroke-opacity=".5"/>
+   <g transform="translate(484 14) rotate(-10)"><path d="M0 13 47 0 24 36 18 21Z" fill="#ff7540"/><path d="M0 13 47 0 18 21Z" fill="#ffe8ce"/><path d="M18 21 47 0 14 27Z" fill="#a34327"/></g>
+  </svg>
+  <div class="progress-info"><strong id="status" role="status">Preparing the skyline</strong><span id="percent">0%</span></div>
+  <progress id="meter" max="100" value="0" aria-label="Map loading progress"></progress>
+  <span id="problem" role="alert"></span>
+  <label id="choose" hidden>Select Content / City folder<input type="file" id="pick" webkitdirectory multiple></label>
+  <button id="retry" class="primary" hidden>Try again</button>
+  <noscript>Enable JavaScript to fly in Toronto.</noscript>
+ </div>
+</div>
 <main id="menu" hidden><div class="tag" id="tag">01 &nbsp; / &nbsp; THE WATERFRONT</div>
 <h1 id="title">Toronto<br><em>by air.</em></h1><p id="intro">Thread the skyline through 14 gates,<br>or take the long way home.</p>
 <div class="options"><button class="primary" id="go">Fly the course <span class="north"></span></button><button id="free">Free flight</button></div>

@@ -1,0 +1,45 @@
+# Publishing Paperplane TO
+
+[Play the browser game](https://alex-unnippillil.github.io/paperplaneTO/) · [Deployment runs](https://github.com/Alex-Unnippillil/paperplaneTO/actions) · [Publishing branch](https://github.com/Alex-Unnippillil/paperplaneTO/tree/gh-pages)
+
+GitHub Pages serves the root of `gh-pages`. The site contains the WebGL game, its map data and notices. It needs no application server, environment variables or API key. The C++ Unreal project and the Windows packaging instructions stay on `main`.
+
+## Preview and verify a release
+
+Use Node.js 24 with the checked-in lockfile. From the repository root, run
+
+```sh
+cd Web
+npm ci
+npm test
+npm run pages
+python -m http.server 8000 --bind 127.0.0.1 --directory ../Releases/Pages
+```
+
+Open [the preview](http://127.0.0.1:8000/). The output directory is generated from scratch on each run. Keep custom files elsewhere. The page uses relative URLs so the same build loads under the repository subpath.
+
+- On a cold visit, check that the skyline progress screen reaches 100% and the flight menu appears without a folder prompt.
+- Press Enter, boost with Space, pause with P and jump to the Islands with 2. Switch to High with Q if necessary. Fly toward the tower and change the weather with Y.
+- Test a jump to Scarborough Centre with 9 and a quick return to Harbourfront with 1. Verify ground coverage during the transition. Small objects fade in as cells finish.
+- In the browser network panel, test a blocked high-resolution JPEG. Existing aerial images should remain in place. A repeatedly failed required map download should show a retry button.
+- Check both touch and mouse input. Use V during flight to display the frame counter. Measure hardware frame times separately from download speed.
+
+## Publish changes
+
+Commit the source changes and rebuilt `Play.html` to `main`. From `Web` on a computer with Git push access to the repository's `origin`, run
+
+```sh
+npm run deploy
+```
+
+This runs the Pages build and its asset tests, stages only the generated site in a temporary Git index, and pushes a fast-forward commit to `gh-pages`. It does not check out that branch or change your normal index. Run `node publish.mjs --dry-run` after building to inspect the site tree without a push. If another publisher updates the branch first, Git rejects the conflicting push. Review the newer release before publishing again.
+
+GitHub starts its Pages deployment when `gh-pages` changes. A push to `main` alone does not republish the live game. Check the Pages run and open the public URL in a fresh browser window. If the source setting changes, restore **Settings → Pages → Deploy from a branch → gh-pages → / (root)**. Keep `.nojekyll` at the publishing root.
+
+## Loading and recovery
+
+The build writes a compact archive containing the local street geometry and all the original collision footprints. It reuses the permanent skyline, compresses the remaining raw layers and creates smaller survey texture levels for launch. The asset test compares the generated local mesh and building records for each of the 731 cells against the source archive. Asset names include a content digest. The browser checks download lengths and, where Web Crypto is available, the digest before decoding data.
+
+Up to four map requests run together. Geometry workers can start when the terrain and skyline arrive. The optional original photographs load one at a time in High after the local detail queue settles. Performance mode skips new large photograph requests. Switching back to Performance retains photographs that have already loaded.
+
+The separate offline `Play.html` reads the original files in `Content/City`. For a single-file offline copy, run `npm run build -- --offline` and open `Releases/PaperplaneTO.html` from the repository root.

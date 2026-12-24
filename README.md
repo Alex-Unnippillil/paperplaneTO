@@ -2,9 +2,17 @@
 
 Fly a folded paper glider from Toronto Harbour past the CN Tower. Beat your time through 14 orange gates or launch from nine spots across the city in free flight.
 
-**[Download the playable repository](https://github.com/Alex-Unnippillil/paperplaneTO/archive/refs/heads/main.zip)** · [Unreal Windows build instructions](Docs/Unreal.md) · [Map credits](NOTICE.md)
+**[Play in your browser](https://alex-unnippillil.github.io/paperplaneTO/)** · [Publishing guide](Docs/Pages.md) · **[Download the playable repository](https://github.com/Alex-Unnippillil/paperplaneTO/archive/refs/heads/main.zip)** · [Unreal Windows build instructions](Docs/Unreal.md) · [Map credits](NOTICE.md)
 
-## Harbour weather · 0.3
+## Browser launch · 0.4
+
+[Open Paperplane TO](https://alex-unnippillil.github.io/paperplaneTO/) in a WebGL 2 browser. Press **Enter** to start the 14-gate course, **F** for free flight or **1–9** to jump to a district. The hosted game loads the Toronto data directly. To play without a network connection, use the [offline instructions](#play-offline-on-a-desktop).
+
+The hosted build starts with 31.4 MB of map data, down from 64.0 MB. The progress bar tracks downloads and scene preparation. **High** blends in the original aerial photography one region at a time as it arrives. **Performance** starts with lighter images and skips the optional upgrades. Press **Q** to change presets. If a large photo is unavailable the existing layer stays visible.
+
+Look for clearer glass, varied office lights, water reflections, roof seams and rain-darkened asphalt. The plane and gate details share draw calls. Background workers prepare geometry while you load, and the camera checks nearby building outlines without reprocessing whole map cells on every frame.
+
+## Harbour weather
 
 | Clear at dusk | Rain at dusk |
 | --- | --- |
@@ -18,7 +26,7 @@ For a low waterfront pass, start in free flight with **1**, circle south over th
 
 **Upgrading an existing checkout** requires a fresh Unreal bake for both the city and rain materials. Keep the browser's new **Play.html** and **Content/City/Horizon.bin** together. The rebuilt permanent layer includes long highway sections that cross several map cells.
 
-## Play on a desktop
+## Play offline on a desktop
 
 1. Extract the entire ZIP. Open **Play.html** in Chrome or Edge with WebGL 2 and hardware acceleration enabled.
 2. Click **Select Content / City folder** and choose the extracted project's **Content/City** folder. The browser reads the map locally. No data is uploaded. The game works offline.
@@ -104,6 +112,8 @@ python -m http.server 8000 --bind 127.0.0.1
 ```
 
 The JavaScript and [portable C++ tests](Tests/NativeFlight.cpp) independently decode all the tiles and steer the glider through the circuit. Both passed all 14 gates with no collision on this map. The [continuity checks](Web/continuity.mjs) compare the permanent layer against the source tiles, test sloped sites, exercise the camera and wing probes, and verify the loading margins and district changes. The [weather tests](Web/weather-test.mjs) cover the repeating forecast, fog density, drying, rain visibility and the reflected camera at multiple heights and bank angles. The [streaming test](Tests/StreamPlan.cpp) checks queue reuse, coverage, rapid turns and resets. The C++ tests exercise shared game code outside Unreal. A Chromium smoke test covered loading, starting a flight, bank and boost, pause, jumping to Scarborough Bluffs, lighting changes and the finish screen.
+
+For a hosted build, run `npm run pages` from `Web`. The [Pages guide](Docs/Pages.md) explains local preview, the separate publishing branch and repeat deployments. [Download tests](Web/download-test.mjs) exercise retries and corrupt responses. [Collision tests](Web/collision-test.mjs) cover camera sweeps and tile boundaries.
 
 ## Rebuild Toronto
 

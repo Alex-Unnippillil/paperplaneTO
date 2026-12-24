@@ -3,7 +3,7 @@ import {readFileSync as read} from 'node:fs';
 import {Atlas,airframeHit,cameraArm,Glider,key} from './src/world.js';
 import {meshData} from './src/mesh.js';
 import {permanent,settings,localReach,scanStep,cameraOffset} from './src/layers.js';
-import {StreamingCity} from './src/stream.js';
+import {StreamingCity,horizon} from './src/stream.js';
 import {bake} from './bake.mjs';
 import * as T from 'three';
 
@@ -33,6 +33,25 @@ for(const high of [true,false]){
  assert(evict>preload+lead && preload-end>localReach+scanStep+cameraOffset+88*4 && fade>600);
 }
 const view=new StreamingCity(city,new T.Scene(),new T.MeshLambertMaterial(),grid);
+// Compare the bounded grid query to a full scan of every cell at both
+// detail settings. Include negative coordinates, turns and exact tangencies.
+const coverage=new StreamingCity(city,new T.Scene(),view.mat,grid);
+for(const high of [true,false]){
+ coverage.quality=high;
+ const {preload,lead}=settings(high);
+ for(const [x,y] of [...route.spawns,[500-preload,500],[500+preload,500],[-500,-500]]){
+  for(const yaw of [-Math.PI,.33,Math.PI/2,2.25]){
+   coverage.refresh(x,y,true,yaw,88);
+   const expected=new Set();
+   const dx=Math.sin(yaw)*lead,dy=Math.cos(yaw)*lead;
+   for(const [id,t] of city.tiles){
+    const e=t.x*1000+500-x,n=t.y*1000+500-y;
+    if(Math.min(Math.hypot(e,n),Math.hypot(e-dx,n-dy))<=preload)expected.add(id);
+   }
+   assert.deepEqual(coverage.wanted,expected);
+  }
+ }
+}
 let stableBuildings=0,land=0,piers=0,total=0;
 for(const [id,t] of city.tiles){
  const full=city.read(id),far=sky.read(id);
@@ -99,9 +118,29 @@ for(const high of [true,false]){
   view.refresh(x,y,false,Math.PI/3,88);view.process();
   assert.equal(centre,view.active.get(key(0,0)));
  }
+ // Reversing the warp before the next frame must recycle the actual GPU
+ // objects. Each subsequent frame can dispose at most four outgoing meshes.
+ const old=new Set(view.active.values()),disposed=new Set();
+ for(const t of old)t.geometry.addEventListener('dispose',()=>{
+  assert(!disposed.has(t));disposed.add(t);
+ });
  const far=route.spawns[4];view.refresh(far[0],far[1],true);view.process(true);
  assert.equal(view.active.size,0);assert.equal(view.visibleRadius,0);
+ assert.equal(disposed.size,0);
+ for(const t of old)assert(!t.visible);
+ view.refresh(-490,-980,true);view.process(true);
+ assert.equal(view.active.get(key(0,0)),centre);
+ view.refresh(far[0],far[1],true);view.process(true);
+ assert.equal(disposed.size,0);
+ for(let i=0;view.retired.size;i++){
+  assert(i<100);
+  const before=disposed.size;
+  view.process();
+  assert(disposed.size-before<=4);
+ }
+ assert.deepEqual(disposed,old);
  drain(view);
+ assert.equal(view.scene.children.length,view.active.size);
  assert.equal(view.active.size,view.wanted.size);
 }
 
@@ -111,6 +150,48 @@ const originalWorker=globalThis.Worker,originalSelf=globalThis.self;
 const sent=[],replies=[];
 globalThis.self={postMessage:(data,transfer)=>replies.push(structuredClone(data,{transfer}))};
 await import('./src/worker.js');
+// Exercise the actual worker message format with two startup groups. Use
+// the permanent subset alone, and retry locally on an interrupted transfer.
+const sample=new Atlas(fixed,grid,route,true);
+sample.tiles=new Map([key(0,0),key(1,0),key(-1,-1),key(-2,-1)].map(id=>[id,sky.tiles.get(id)]));
+let referenceGroups;
+try{
+ for(const outcome of ['local','worker','interrupted']){
+  let workers=0,terminated=0,requests=0;
+  globalThis.Worker=class {
+   constructor(){workers++}
+   postMessage(data){
+    if(data.city){self.onmessage({data});return}
+    requests++;
+    if(outcome==='interrupted'&&requests>=2){this.onerror({preventDefault(){}});return}
+    self.onmessage({data});
+    const reply=replies.shift();
+    queueMicrotask(()=>this.onmessage({data:reply}));
+   }
+   terminate(){terminated++}
+  };
+  const scene=new T.Scene(),progress=[];
+  const update=await horizon(sample,scene,view.mat,p=>progress.push(p),outcome==='local'?null:'worker',grid);
+  assert.deepEqual(progress,[50,100]);
+  if(outcome==='interrupted')assert(requests>=2&&requests<=3);
+  else assert.equal(requests,outcome==='local'?0:2);
+  assert.equal(terminated,workers);
+  assert.equal(scene.children.length,2);
+  assert(scene.children.every(t=>!t.visible));
+  update(0,0);
+  assert(scene.children.every(t=>t.visible&&t.castShadow&&t.geometry.attributes.normal.normalized));
+  const groups=scene.children.map(t=>t.geometry).sort((a,b)=>a.boundingSphere.center.x-b.boundingSphere.center.x);
+  referenceGroups??=groups;
+  for(const [i,g] of groups.entries()){
+   assert.deepEqual(g.boundingSphere,referenceGroups[i].boundingSphere);
+   assert.deepEqual(g.index.array,referenceGroups[i].index.array);
+   for(const name of ['position','info','normal'])
+    assert.deepEqual(g.attributes[name].array,referenceGroups[i].attributes[name].array);
+  }
+  update(25000,25000);
+  assert(scene.children.every(t=>!t.visible&&!t.castShadow));
+ }
+}finally{globalThis.Worker=originalWorker}
 globalThis.Worker=class {
  postMessage(data){
   if(data.city)self.onmessage({data});
@@ -201,4 +282,4 @@ try{
 const tree=file('Canopy.bin');
 assert.equal(tree.length%8,0);assert.equal(tree.length/8,102043);
 console.log('Verified permanent geometry:',land,'ground polygons,',stableBuildings,'building parts,',piers,'dock runs.');
-console.log('Slope fit, wing and camera clearance, preload, rapid warps, worker recovery and 88 m/s flight passed.');
+console.log('Horizon workers, fallback, slope fit, wing and camera clearance, preload, warp reuse, bounded disposal and 88 m/s flight passed.');

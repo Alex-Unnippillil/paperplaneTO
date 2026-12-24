@@ -20,6 +20,7 @@ export class Atlas {
  constructor(bytes,grid,route,forDisplay=false){
   this.forDisplay=forDisplay;
   this.alt=terrain(grid);this.route=route;this.bytes=bytes;this.tiles=new Map();this.cache=new Map();
+  this.footprints=new Map();this.probes=[];this.warmQueue=[];
   let v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   if(v.getUint32(0)!==0x50544f31)throw Error('Invalid Toronto map');
   const n=v.getUint32(4,true);for(let i=0;i<n;i++){
@@ -31,11 +32,17 @@ export class Atlas {
  read(id){
   if(this.cache.has(id)){
    const cached=this.cache.get(id);
-   // Keep nearby collision data hot while loading scenery beyond it.
+   // Keep complete records available to consumers requesting full geometry.
    if(id!==this.lastUsed){this.cache.delete(id);this.cache.set(id,cached);this.lastUsed=id}
    return cached;
   }
   const meta=this.tiles.get(id);if(!meta)return [];
+  const features=this.decode(meta,false);
+  if(this.forDisplay)return features;
+  this.cache.set(id,features);if(this.cache.size>70)this.cache.delete(this.cache.keys().next().value);
+  return features;
+ }
+ decode(meta,physics){
   const {x,y,off,len,size}=meta,b=unzlibSync(this.bytes.subarray(off,off+len));
   if(b.length!==size)throw Error('Tile length mismatch');
   const v=new DataView(b.buffer,b.byteOffset,b.byteLength),features=[];
@@ -43,13 +50,17 @@ export class Atlas {
   const count=v.getUint32(0,true);
   for(let j=0;j<count;j++){
    const type=b[i++],value=u()/10,n=u(),t=u();
+   // Flight queries need building outlines. Skip the terrain tessellation,
+   // road ribbons, triangle indices and other display-only allocations.
+   if(physics&&type!==1){i+=4*n+6*t;continue}
    let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
-   const p=new Float32Array(2*n),tri=new Uint16Array(3*t);
+   const p=new Float32Array(2*n),tri=physics?null:new Uint16Array(3*t);
    for(let k=0;k<2*n;k+=2){
     const e=x*1000+v.getInt16(i,true)*.1,r=y*1000+v.getInt16(i+2,true)*.1;i+=4;
     p[k]=e;p[k+1]=r;west=Math.min(west,e);east=Math.max(east,e);south=Math.min(south,r);north=Math.max(north,r);
    }
-   for(let k=0;k<tri.length;k++)tri[k]=u();
+   if(physics)i+=6*t;
+   else for(let k=0;k<tri.length;k++)tri[k]=u();
    const cx=(west+east)*.5,cy=(south+north)*.5;
    let roof=this.alt(cx,cy)+value,base=Infinity;
    // An extrusion must meet the low end of a sloping site as well as
@@ -60,10 +71,10 @@ export class Atlas {
      base=Math.min(base,z-1);roof=Math.max(roof,z+.5);
     }
    }
-   features.push({type,value,p,tri,n,cx,cy,west,east,south,north,roof,base});
+   features.push(physics?{type,p,west,east,south,north,roof}:{type,value,p,tri,n,cx,cy,west,east,south,north,roof,base});
   }
   if(i!==size)throw Error('Unexpected tile data');
-  if(this.forDisplay)return features;
+  if(this.forDisplay&&!physics)return features;
   // The bin keys use world coordinates so footprints at a tile edge remain collidable.
   features.bins=new Map();
   for(const b of features){
@@ -75,8 +86,67 @@ export class Atlas {
      features.bins.get(k).push(b);
     }
   }
-  this.cache.set(id,features);if(this.cache.size>70)this.cache.delete(this.cache.keys().next().value);
   return features;
+ }
+ buildingBins(id){
+  const meta=this.tiles.get(id);
+  if(!meta)return;
+  const complete=this.cache.get(id);
+  if(complete)return complete.bins;
+  let bins=this.footprints.get(id);
+  if(bins)this.footprints.delete(id);
+  else bins=this.decode(meta,true).bins;
+  this.footprints.set(id,bins);
+  if(this.footprints.size>24)this.footprints.delete(this.footprints.keys().next().value);
+  return bins;
+ }
+ prewarm([x,y]){
+  if(typeof window==='undefined'||this.forDisplay)return;
+  const ix=Math.floor(x/1000),iy=Math.floor(y/1000);
+  // Begin warming the next strip in the last 180 m before a tile seam.
+  // Include the far corner on a diagonal approach.
+  const edge=d=>d<180?-1:d>820?1:0;
+  const dx=edge(x-1000*ix),dy=edge(y-1000*iy),hint=key(3*ix+dx,3*iy+dy);
+  if(this.warmHint===hint)return;
+  this.warmHint=hint;
+  const queue=this.warmQueue;queue.length=0;
+  const add=(i,j)=>{
+   const id=key(ix+i,iy+j);
+   if(this.tiles.has(id)&&!this.cache.has(id)&&!this.footprints.has(id))queue.push(id);
+  };
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)add(i,j);
+  for(let i=-1;i<=1;i++){if(dx)add(2*dx,i);if(dy)add(i,2*dy)}
+  if(dx&&dy)add(2*dx,2*dy);
+  if(this.warming||!queue.length)return;
+  this.warming=true;
+  const schedule=()=>window.requestIdleCallback?window.requestIdleCallback(step,{timeout:180}):window.setTimeout(step,16);
+  const step=()=>{
+   // A jump replaces the queue. A synchronous query always takes
+   // precedence when the pilot gets there before an idle callback.
+   while(queue.length){
+    const id=queue.shift();
+    if(this.cache.has(id)||this.footprints.has(id))continue;
+    this.buildingBins(id);break;
+   }
+   if(queue.length)schedule();else this.warming=false;
+  };
+  schedule();
+ }
+ candidates(x,y){
+  const ix=Math.floor(x/1000),iy=Math.floor(y/1000),owner=key(ix,iy);
+  const cell=key(Math.floor(x/64),Math.floor(y/64));
+  // The camera sweeps about 80 points per frame. Keep the last few
+  // 64 m bins so wings and camera can straddle both types of seam
+  // without rotating all nine owning tiles through the LRU on each ray.
+  for(const p of this.probes)if(p.cell===cell&&p.owner===owner)return p.list;
+  this.prewarm([x,y]);
+  const list=[];
+  for(let i=ix-1;i<=ix+1;i++)for(let j=iy-1;j<=iy+1;j++){
+   const buildings=this.buildingBins(key(i,j))?.get(cell);
+   if(buildings)for(const b of buildings)list.push(b);
+  }
+  this.probes.unshift({cell,owner,list});if(this.probes.length>8)this.probes.pop();
+  return list;
  }
  // Only the City Hall model is north of the rail corridor in this landmark set.
  setLandmarks(points){
@@ -103,15 +173,12 @@ export class Atlas {
    }
   }
   if(z>430)return '';
-  const ix=Math.floor(x/1000),iy=Math.floor(y/1000),cell=key(Math.floor(x/64),Math.floor(y/64));
-  for(let i=ix-1;i<=ix+1;i++)for(let j=iy-1;j<=iy+1;j++){
-   for(const b of this.read(key(i,j)).bins?.get(cell)||[]){
-    if(b.type!==1||b.roof<z-.35||b.west>x||b.east<x||b.south>y||b.north<y)continue;
-    let inside=false,p=b.p;
-    for(let a=0,h=p.length-2;a<p.length;h=a,a+=2)
-     if((p[a+1]>y)!==(p[h+1]>y)&& x<(p[h]-p[a])*(y-p[a+1])/(p[h+1]-p[a+1])+p[a])inside=!inside;
-    if(inside)return 'Building';
-   }
+  for(const b of this.candidates(x,y)){
+   if(b.roof<z-.35||b.west>x||b.east<x||b.south>y||b.north<y)continue;
+   let inside=false,p=b.p;
+   for(let a=0,h=p.length-2;a<p.length;h=a,a+=2)
+    if((p[a+1]>y)!==(p[h+1]>y)&& x<(p[h]-p[a])*(y-p[a+1])/(p[h+1]-p[a+1])+p[a])inside=!inside;
+   if(inside)return 'Building';
   }
   return '';
  }
@@ -122,6 +189,9 @@ const hull=[[0,2.95,.11],[0,-1.77,-.41],[-2.61,-2.12,.36],[2.61,-2.12,.36],[-1.3
 export function airframeHit(f,atlas){
  const p=f.pos,hit=atlas.collision(p);
  if(hit || p[2]>565)return hit;
+ // Descending from above the building checks should also prefetch before
+ // reaching roof height. The other probes share this one prefetch hint.
+ if(p[2]>430)atlas.prewarm?.(p);
  const cs=Math.cos(f.yaw),sn=Math.sin(f.yaw),cb=Math.cos(f.bank),sb=Math.sin(f.bank),cp=Math.cos(f.pitch),sp=Math.sin(f.pitch);
  for(const [x,y,z] of hull){
   const lateral=cb*x+sb*z,vertical=cb*z-sb*x,forward=cp*y-sp*vertical;

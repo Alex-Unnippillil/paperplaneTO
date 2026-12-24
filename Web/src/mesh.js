@@ -20,7 +20,7 @@ export function* meshSteps(atlas,ids,resident){
   const tile=atlas.tiles.get(id);
   let count=0;
   for(const f of atlas.read(id)){
-   if(!resident && (count++%96===0))yield;
+   if(count++%96===0)yield;
    const {type,value,p,n,tri,cx,cy,roof,base}=f;
    if(!resident && permanent(type,value,tile.x,tile.y))continue;
    const a=positions.length/3;
@@ -92,7 +92,7 @@ export function* meshSteps(atlas,ids,resident){
  }
  const data={position:new Float32Array(positions),info:new Float32Array(info),
   index:positions.length/3<65536?new Uint16Array(indices):new Uint32Array(indices)};
- if(!resident)yield* finishTile(data);
+ yield* finishTile(data);
  return data;
 }
 

@@ -18,15 +18,23 @@ export function mirrorCamera(view,mirror,matrix){
 // No sky, ground undersides, particles, transient detail or recursion in this pass.
 function silhouette(g){
  const ids=g.index.array,kinds=g.getAttribute('info').array;
- const indices=[];
+ let count=0;
  for(let i=0;i<ids.length;i+=3){
   const type=kinds[ids[i]*3];
-  if(type===1||type===2||type===7||type===8)indices.push(ids[i],ids[i+1],ids[i+2]);
+  if(type===1||type===2||type===7||type===8)count+=3;
  }
- if(!indices.length)return;
+ if(!count)return;
+ // Allocate exactly once, without an expandable JS array per batch.
+ const indices=new ids.constructor(count);
+ for(let i=0,j=0;i<ids.length;i+=3){
+  const type=kinds[ids[i]*3];
+  if(type===1||type===2||type===7||type===8){
+   indices[j++]=ids[i];indices[j++]=ids[i+1];indices[j++]=ids[i+2];
+  }
+ }
  const proxy=new T.BufferGeometry();
  for(const name of ['position','normal','info'])proxy.setAttribute(name,g.getAttribute(name));
- proxy.setIndex(new T.BufferAttribute(new ids.constructor(indices),1));
+ proxy.setIndex(new T.BufferAttribute(indices,1));
  proxy.boundingSphere=g.boundingSphere.clone();
  return proxy;
 }
@@ -103,6 +111,7 @@ export function harbor(scene,renderer,u){
  const target=new T.WebGLRenderTarget(1,1,{depthBuffer:true,generateMipmaps:false});
  u.reflectionMap.value=target.texture;
  const oldColor=new T.Color(),size=new T.Vector2();
+ const footprint=new T.Box3(),view=new T.Frustum(),vp=new T.Matrix4();
  let stamp=-Infinity,quality,lighting,passes=0;
  function invalidate(){stamp=-Infinity}
  function draw(camera,high,t){
@@ -112,6 +121,15 @@ export function harbor(scene,renderer,u){
    u.reflecting.value=0;invalidate();return;
   }
   if(high===quality&&lighting===u.night.value&&t-stamp<(high?1/30:1/12))return;
+  // Reflected geometry can only reach a water pixel between the object
+  // and the mirrored eye. Cull when the entire footprint is off-screen.
+  // In bad weather stop once its contrast is below one 8-bit colour step.
+  const reach=Math.min(5200,2.5/Math.max(.00001,u.visibility.value));
+  footprint.min.set(p.x-reach,p.y-reach,lakeZ);
+  footprint.max.set(p.x+reach,p.y+reach,lakeZ);
+  camera.updateMatrixWorld();
+  view.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  if(!view.intersectsBox(footprint)){u.reflecting.value=0;invalidate();return}
   quality=high;lighting=u.night.value;stamp=t;
   renderer.getDrawingBufferSize(size);
   const scale=Math.min(1,(high?896:416)/Math.max(size.x,size.y));
@@ -120,7 +138,7 @@ export function harbor(scene,renderer,u){
   mirrorCamera(camera,mirror,u.reflectionMatrix.value);
   for(const part of proxy.children){
    const sphere=part.boundingSphere??part.geometry.boundingSphere;
-   const range=part.isInstancedMesh?1280:5200;
+   const range=part.isInstancedMesh?Math.min(1280,reach):reach;
    part.visible=!sphere||sphere.center.distanceToSquared(mirror.position)<(range+sphere.radius)**2;
   }
   const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();

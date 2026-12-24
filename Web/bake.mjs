@@ -2,7 +2,7 @@
 // fixed shoreline and towers never switch LOD when local meshes stream in.
 import {inflateSync,deflateSync} from 'node:zlib';
 import {permanent} from './src/layers.js';
-export function bake(source) {
+export function bake(source,include=permanent) {
  const count=source.readUInt32LE(4),header=Buffer.alloc(8+count*20),chunks=[header];
  source.copy(header,0,0,8);
  let cursor=header.length;
@@ -14,7 +14,7 @@ export function bake(source) {
   let pos=4,n=0,j=4;
   for(let i=0;i<b.readUInt32LE(0);i++){
    const next=pos+7+4*b.readUInt16LE(pos+3)+6*b.readUInt16LE(pos+5);
-   if(permanent(b[pos],b.readUInt16LE(pos+1)/10,x,y)){
+   if(include(b[pos],b.readUInt16LE(pos+1)/10,x,y)){
     b.copy(out,j,pos,next);j+=next-pos;n++;
    }
    pos=next;

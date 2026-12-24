@@ -1,6 +1,6 @@
 import * as T from 'three';
-import {meshData,meshSteps} from './mesh.js';
-import {Atlas} from './world.js';
+import {meshSteps} from './mesh.js';
+import {Atlas,key} from './world.js';
 import {localReach,scanStep,cameraOffset,settings} from './layers.js';
 
 // Receivers such as runways, water and roads lie within centimetres of
@@ -18,44 +18,91 @@ function mesh(data,mat){
  g.setAttribute('position',new T.BufferAttribute(data.position,3));
  g.setAttribute('info',new T.BufferAttribute(data.info,3));
  g.setIndex(new T.BufferAttribute(data.index,1));
- if(data.normal){
-  g.setAttribute('normal',new T.BufferAttribute(data.normal,3,true));
-  const [x,y,z,r]=data.bounds;
-  g.boundingSphere=new T.Sphere(new T.Vector3(x,y,z),r);
- }else{g.computeVertexNormals();g.computeBoundingSphere()}
+ g.setAttribute('normal',new T.BufferAttribute(data.normal,3,true));
+ const [x,y,z,r]=data.bounds;
+ g.boundingSphere=new T.Sphere(new T.Vector3(x,y,z),r);
  const part=new T.Mesh(g,mat);part.customDepthMaterial=depth;part.receiveShadow=true;part.castShadow=true;
  return part;
 }
 
-// Permanent ground and true roof silhouettes in spatial batches. A district
-// jump cannot uncover a hole between the ground, water and the next tile.
-export async function horizon(atlas,scene,mat,progress){
+// Run at most one assignment per temporary worker. A failed worker releases
+// its current batch back to the queue. Completed groups are never regenerated.
+async function prepareGroups(jobs,atlas,workerCode,grid,install){
+ if(!workerCode||!grid||typeof Worker==='undefined')return;
+ let url;
+ try{url=URL.createObjectURL(new Blob([workerCode],{type:'text/javascript'}))}
+ catch{return}
+ async function consume(){
+  let worker;
+  try{
+   try{
+    worker=new Worker(url);
+    worker.postMessage({city:atlas.bytes,grid,route:atlas.route});
+   }catch{return}
+   while(jobs.length){
+    const job=jobs.pop();
+    const result=await new Promise(resolve=>{
+     const timer=setTimeout(()=>resolve(null),10000);
+     const failed=()=>{clearTimeout(timer);resolve(null)};
+     worker.onmessage=({data})=>{
+      if(data.id!==job.id)return;
+      clearTimeout(timer);resolve(data.result);
+     };
+     worker.onerror=worker.onmessageerror=event=>{event.preventDefault();failed()};
+     try{worker.postMessage(job)}catch{failed()}
+    });
+    if(!result){jobs.push(job);return}
+    install(result);
+   }
+  }finally{worker?.terminate()}
+ }
+ try{
+  const count=globalThis.navigator?.hardwareConcurrency>=4?2:1;
+  await Promise.all(Array.from({length:Math.min(count,jobs.length)},consume));
+ }finally{URL.revokeObjectURL(url)}
+}
+
+// Only Horizon.bin and the terrain grid are needed here. Start before the
+// full archive arrives. Normals and bounds arrive with the transferred mesh.
+export async function horizon(atlas,scene,mat,progress,workerCode,grid){
  const groups=new Map(),batches=[];
  for(const [id,{x,y}] of atlas.tiles){
   const k=Math.floor(x/2)*1000+Math.floor(y/2);
   if(!groups.has(k))groups.set(k,[]);
   groups.get(k).push(id);
  }
- let done=0,last=performance.now();
- for(const ids of groups.values()){
-  const data=meshData(atlas,ids,true);
+ const jobs=Array.from(groups.values(),(ids,id)=>({id,ids})).reverse();
+ let done=0,lastPercent=-1;
+ function install(data){
   if(data.index.length){
    const part=mesh(data,mat);
    part.visible=false;scene.add(part);batches.push(part);
   }
-  done++;
-  if(performance.now()-last>100){
-   progress(Math.floor(100*done/groups.size));
-   await new Promise(resolve=>setTimeout(resolve,0));last=performance.now();
-  }
+  const percent=Math.floor(100*++done/groups.size);
+  if(percent!==lastPercent){lastPercent=percent;progress(percent)}
+ }
+ await prepareGroups(jobs,atlas,workerCode,grid,install);
+ // Browsers without blob workers, and any unfinished work after a timeout.
+ let deadline=performance.now()+8;
+ while(jobs.length){
+  const it=meshSteps(atlas,jobs.pop().ids,true);
+  let step;
+  do{
+   if(performance.now()>=deadline){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    deadline=performance.now()+8;
+   }
+   step=it.next();
+  }while(!step.done);
+  install(step.value);
  }
  return (x,y)=>{
   for(const part of batches){
    const {center:c,radius:r}=part.geometry.boundingSphere;
-   const d=Math.hypot(c.x-x,c.y-y)-r;
+   const d=(c.x-x)**2+(c.y-y)**2;
    // Below 0.1% contrast at the outer boundary of the haze.
-   part.visible=d<13500;
-   part.castShadow=d<3400;
+   part.visible=d<(13500+r)**2;
+   part.castShadow=d<(3400+r)**2;
   }
  };
 }
@@ -65,7 +112,7 @@ const byPriority=(a,b)=>a.score-b.score||a.id-b.id;
 export class StreamingCity {
  constructor(atlas,scene,mat,grid,workerCode){
   this.atlas=atlas;this.grid=grid;this.scene=scene;this.mat=mat;this.quality=true;
-  this.active=new Map();this.queue=[];this.wanted=new Set();this.missing=new Map();
+  this.active=new Map();this.retired=new Map();this.queue=[];this.wanted=new Set();this.missing=new Map();
   this.ready=[];this.pending=new Map();this.ticket=0;this.streamTime=0;this.visibleRadius=0;
   this.worker=null;this.partial=null;
   if(workerCode&&typeof Worker!=='undefined'){
@@ -103,20 +150,36 @@ export class StreamingCity {
   if(!force&&Math.hypot(this.e-e,this.n-n)<scanStep&&Math.hypot(this.dx-dx,this.dy-dy)<160)return;
   this.e=e;this.n=n;this.dx=dx;this.dy=dy;this.yaw=yaw;this.speed=speed;
   this.wanted.clear();this.missing.clear();
-  for(const [id,t] of this.atlas.tiles){
-   const x=t.x*1000+500,y=t.y*1000+500;
-   const dist=Math.hypot(x-e,y-n),ahead=Math.hypot(x-e-dx,y-n-dy);
-   const prev=this.active.get(id);
-   if(prev&&dist>cfg.evict){
-    prev.removeFromParent();prev.geometry.dispose();this.active.delete(id);
-   }
-   // Retain the omnidirectional buffer for reversals and add a forward lobe.
-   if(Math.min(dist,ahead)>cfg.preload)continue;
+  // Hide departed cells immediately. Release their GPU buffers gradually,
+  // or reactivate an existing mesh if the pilot doubles back before disposal.
+  for(const [id,tile] of this.active){
+   const t=this.atlas.tiles.get(id);
+   if((t.x*1000+500-e)**2+(t.y*1000+500-n)**2<=cfg.evict**2)continue;
+   tile.visible=false;
+   this.active.delete(id);this.retired.set(id,tile);
+  }
+  // Inspect just the gridded cells intersecting the current and projected
+  // preload circles. Include all possible centres at negative coordinates.
+  const west=Math.ceil((e+Math.min(0,dx)-cfg.preload-500)/1000);
+  const east=Math.floor((e+Math.max(0,dx)+cfg.preload-500)/1000);
+  const south=Math.ceil((n+Math.min(0,dy)-cfg.preload-500)/1000);
+  const north=Math.floor((n+Math.max(0,dy)+cfg.preload-500)/1000);
+  for(let i=west;i<=east;i++)for(let j=south;j<=north;j++){
+   const id=key(i,j);
+   if(!this.atlas.tiles.has(id))continue;
+   const x=i*1000+500,y=j*1000+500;
+   const here=(x-e)**2+(y-n)**2,future=(x-e-dx)**2+(y-n-dy)**2;
+   if(Math.min(here,future)>cfg.preload**2)continue;
    this.wanted.add(id);
-   if(!prev){
-    const bonus=Math.min(Math.max(0,dist-1400),Math.max(0,dist-ahead)*.65);
-    this.missing.set(id,{id,x,y,score:dist-bonus});
+   if(this.active.has(id))continue;
+   const cached=this.retired.get(id);
+   if(cached){
+    this.retired.delete(id);this.active.set(id,cached);
+    continue;
    }
+   const dist=Math.sqrt(here),ahead=Math.sqrt(future);
+   const bonus=Math.min(Math.max(0,dist-1400),Math.max(0,dist-ahead)*.65);
+   this.missing.set(id,{id,x,y,score:dist-bonus});
   }
   // Cancelled requests still occupy a physical worker slot until their
   // replies arrive. A return to the same district gets a new ticket.
@@ -171,6 +234,16 @@ export class StreamingCity {
  process(initial=false,dt=1/60){
   // Warps only seed the pipeline. Never synchronously mesh a new district.
   if(!initial){
+   if(this.retired.size){
+    // Disposal can synchronously free multiple WebGL buffers and VAOs.
+    // Always release at least as many cells as the per-frame install limit.
+    const limit=performance.now()+.75;
+    let count=0;
+    for(const [id,tile] of this.retired){
+     this.retired.delete(id);tile.removeFromParent();tile.geometry.dispose();
+     if(++count>=4 || (count>=2&&performance.now()>=limit))break;
+    }
+   }
    // Count active frame time so a backgrounded tab does not disable a
    // healthy worker. A lost response must not keep this district waiting.
    this.streamTime+=Math.min(dt,.1);
@@ -196,7 +269,7 @@ export class StreamingCity {
   }
  }
  get busy(){
-  return this.missing.size>0||this.pending.size>0||
+  return this.retired.size>0||this.missing.size>0||this.pending.size>0||
    (this.e!==undefined&&this.visibleRadius<settings(this.quality).end);
  }
 }

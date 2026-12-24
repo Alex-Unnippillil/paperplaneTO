@@ -1,8 +1,19 @@
 {
-  "name":"paperplane-to",
-  "private":true,
-  "type":"module",
-  "scripts":{"build":"node build.mjs","test":"node test.mjs && node continuity.mjs && node weather-test.mjs"},
-  "dependencies":{"three":"0.180.0","fflate":"0.8.4"},
-  "devDependencies":{"esbuild":"0.28.2"}
+  "name": "paperplane-to",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "pages": "node build.mjs --pages && node pages-test.mjs",
+    "deploy": "npm run pages && node publish.mjs",
+    "test": "node test.mjs && node continuity.mjs && node weather-test.mjs && node collision-test.mjs && node download-test.mjs"
+  },
+  "dependencies": {
+    "fflate": "0.8.4",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "sharp": "0.35.6"
+  }
 }
