@@ -268,6 +268,11 @@ export class StreamingCity {
    tile.visible=(c.x-this.x)**2+(c.y-this.y)**2<(end+cameraOffset+160+r)**2;
   }
  }
+ // A low launch needs a complete street under the glider as well as
+ // room to look ahead. The outer fade band is only partially visible.
+ get lowPassReady(){
+  return this.visibleRadius>=settings(this.quality).fade+260;
+ }
  get busy(){
   return this.retired.size>0||this.missing.size>0||this.pending.size>0||
    (this.e!==undefined&&this.visibleRadius<settings(this.quality).end);

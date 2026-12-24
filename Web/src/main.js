@@ -238,7 +238,7 @@ async function boot(){
   pilot.reset(free||!!mode,area);games.start(mode,pilot);snap();setState('play');
   if(mode==='dash')flash('12 stars in 75 seconds · Follow the arrow');
   else if(mode==='stunt')flash(mobile?'Alternate rolls and loops · 4,000 points':'Alternate Z, X and C · 4,000 points in 60 s');
-  else if(free)flash(WORLD.areas[area]);
+  else if(free)flash(area===financial&&!streets.lowPassReady?'Preparing the Financial District':WORLD.areas[area]);
   last=performance.now();
  }
  function resetMode(){start(pilot.free,pilot.zone,games.mode)}
@@ -387,6 +387,20 @@ async function boot(){
  function frame(ms){
   if(lost){last=ms;requestAnimationFrame(frame);return}
   const dt=Math.min(.10,Math.max(0,(ms-last)*.001));last=ms;
+  // Keep the last complete frame during a cold street jump. Advance the
+  // existing worker queue and tile fades without moving the glider over
+  // empty ground. Warm launches and every other mode start immediately.
+  if(state==='play'&&pilot.zone===financial&&pilot.elapsed===0&&!streets.lowPassReady){
+   if(!document.hidden){
+    streets.process(false,Math.max(dt,1/60));
+    env.transition.x=streets.visibleRadius;
+    survey.step(pilot.pos,pilot.yaw,pilot.speed,dt,high);
+    if(streets.lowPassReady){
+     renderer.shadowMap.needsUpdate=true;flash(WORLD.areas[financial]);
+    }
+   }
+   requestAnimationFrame(frame);return;
+  }
   if(state==='play'||state==='ready'){now+=dt;climate.step(dt,state==='play')}
   if(state==='play'){control(dt);if(state==='play')displays()}
   if((toastLeft-=dt)<=0)$('toast').hidden=true;

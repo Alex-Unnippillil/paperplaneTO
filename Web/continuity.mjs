@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync as read} from 'node:fs';
-import {Atlas,airframeHit,cameraArm,Glider,key} from './src/world.js';
+import {addStreetPass,Atlas,airframeHit,cameraArm,Glider,key} from './src/world.js';
 import {meshData} from './src/mesh.js';
 import {permanent,settings,localReach,scanStep,cameraOffset} from './src/layers.js';
 import {StreamingCity,horizon} from './src/stream.js';
@@ -283,3 +283,22 @@ const tree=file('Canopy.bin');
 assert.equal(tree.length%8,0);assert.equal(tree.length/8,102043);
 console.log('Verified permanent geometry:',land,'ground polygons,',stableBuildings,'building parts,',piers,'dock runs.');
 console.log('Horizon workers, fallback, slope fit, wing and camera clearance, preload, warp reuse, bounded disposal and 88 m/s flight passed.');
+
+
+// Launching directly into the street must allow time for the road and
+// curb triangles to arrive. It must not wait for the whole district.
+for(const high of [false,true]){
+ const r=structuredClone(route),id=addStreetPass(r),pilot=new Glider(r);
+ pilot.reset(true,id);
+ const stream=new StreamingCity(city,new T.Scene(),view.mat,grid);
+ stream.quality=high;
+ stream.refresh(...pilot.pos.slice(0,2),true,pilot.yaw,pilot.speed);stream.process(true);
+ assert(!stream.lowPassReady);
+ let frames=0;
+ while(!stream.lowPassReady&&++frames<500)stream.process(false,1/60);
+ assert(stream.lowPassReady&&stream.busy);
+ assert(stream.visibleRadius-settings(high).fade>=260);
+ const info=stream.active.get(key(0,0)).geometry.attributes.info.array;
+ for(const kind of [16,19])assert(info.some((value,i)=>i%3===0&&value===kind));
+}
+console.log('Cold Financial District launch has road and curb coverage in both presets.');
