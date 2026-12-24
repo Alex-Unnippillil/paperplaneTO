@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Atlas,key} from './src/world.js';
+import {Atlas} from './src/world.js';
 import {towerData} from './src/structure-data.js';
 import {towerLayer} from './src/structures.js';
 import {permanent} from './src/layers.js';
@@ -9,15 +9,14 @@ const load=name=>readFileSync(new URL('../Content/City/'+name+'.bin',import.meta
 const atlas=new Atlas(Buffer.concat([0,1,2].map(i=>load('Toronto.'+i))),load('Terrain'),{towerData},true);
 const horizon=new Atlas(load('Horizon'),load('Terrain'),{towerData},true);
 assert.equal(towerLayer({}),undefined);
-assert.ok(towerData.length<400000);
+assert.ok(towerData.length<685000);
 const surface=towerLayer(atlas);
 assert.equal(towerLayer(atlas),surface);
 let sections=0,models=0,triangles=0,vertices=0,slopes=0,streamed=0;
 const signatures=new Set();
 const resident=new Set();
 const id=f=>[f.cx,f.cy,f.value].join(',');
-for(let x=-2;x<=1;x++)for(let y=-2;y<=1;y++){
- const tile=key(x,y);
+for(const [tile,{x,y}] of atlas.tiles){
  const stable=new Set(horizon.read(tile).filter(f=>f.type===1).map(id));
  for(const f of atlas.read(tile)){
   if(f.type!==1)continue;
@@ -45,7 +44,7 @@ for(let x=-2;x<=1;x++)for(let y=-2;y<=1;y++){
    assert.ok(Math.abs(pos[k]-f.cx)<250&&Math.abs(pos[k+1]-f.cy)<250);
    if(info[k]===1)signatures.add(info[k+1]);
   }
-  assert.ok(bottom<=f.base&&Math.abs(top-f.roof)<.011,'model must meet terrain and retain the archive height');
+  assert.ok(bottom<=f.base&&Math.abs(top-f.roof)<.011,'model must meet terrain and retain the archive height '+JSON.stringify([x,y,f.cx,f.cy,bottom,f.base,top,f.roof]));
   const p=Float32Array.from(pos),normals=new Float32Array(p.length);
   for(let t=0;t<indices.length;t+=3){
    const a=3*indices[t],b=3*indices[t+1],c=3*indices[t+2];
@@ -66,6 +65,8 @@ for(let x=-2;x<=1;x++)for(let y=-2;y<=1;y++){
  }
 }
 for(const seed of [.91,.96,.54,.94,.99])assert.ok(signatures.has(seed));
-assert.deepEqual([models,sections,triangles],[35,274,116734]);
-assert.ok(streamed&&slopes>100&&vertices<180000);
+
+
+assert.deepEqual([models,sections,triangles],[90,760,187591]);
+assert.ok(streamed&&slopes>1000&&vertices<275000);
 console.log('Toronto 3D surface models',{models,sections,streamed,vertices,triangles,slopes});

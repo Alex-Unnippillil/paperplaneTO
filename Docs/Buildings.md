@@ -17,9 +17,13 @@ The [City of Toronto 3D Massing release](https://open.toronto.ca/dataset/3d-mass
 
 The intermediate city file contains 484,054 outlines. One building can have several outlines, including nested sections. The game packer removes 10 outlines where it substitutes detailed landmarks, 7 misplaced maritime structures and 358 duplicate extrusions. It compares rings after snapping and normalizing winding and vertex order. This leaves 483,679 building sections. Each wall extends below the lowest footprint vertex. Each roof clears the highest sampled corner by at least half a metre. The 3,221,737 input shapefile records include repeated projections, partial surfaces and triangles, so none of these counts measures the number of distinct buildings.
 
-### Downtown surface models in the browser
+### Citywide surface models in the browser
 
-The WebGL renderer substitutes 35 additional City Planning multipatch models for 274 ordinary sections. The 116,734 triangles preserve inclined walls, columns, setbacks and roof slopes. These models reuse the permanent mesh buffers and harbour reflection pass. A compact index suppresses the overlapping sections, including 53 local podiums. Conservative collision outlines stay in place. The new entrance glazing, columns on shop fronts, door handles and awning colours are shader details.
+The WebGL renderer substitutes 90 City Planning multipatch models for 760 ordinary sections. The 187,591 triangles preserve inclined walls, columns, setbacks and roof slopes. These models reuse the permanent mesh buffers and harbour reflection pass. A compact index suppresses the overlapping sections, including 191 streamed sections. Conservative collision outlines stay in place. The entrance glazing, columns on shop fronts, door handles and awning colours are shader details.
+
+Each surface lookup key holds two 20-bit centre coordinates and a 12-bit height. This extends the original downtown coverage to sites including North York, Scarborough and the western waterfront. `Web/structures-test.mjs` checks the whole archive against the permanent layer, including uniqueness of the selected sections, non-degenerate triangle normals, roof height and ground contact. Five candidates with ambiguous section keys retain their original outlines.
+
+The close layer adds projecting stone courses to nearby ordinary low-rise facades. It matches the orientation and lengths of installed wall quads. The browser limits this pass to 1,450 ledges and batches them into one draw. The window shader fades in trim, recessed edges and blinds as the camera descends. These decorative details have no collision volumes.
 
 ### Geometry and scale
 

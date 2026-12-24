@@ -1,4 +1,4 @@
-// Toronto City Planning's original 3D faces for selected downtown complexes.
+// Toronto City Planning's original 3D faces for selected building complexes.
 // The resident mesh owns these once. The regular Atlas plates remain the
 // collision envelope, and the fallback for builds without surface data.
 import {unzlibSync} from 'fflate';
@@ -7,8 +7,8 @@ import {facadeSeed} from './materials.js';
 const layers=new WeakMap();
 
 // Plate centres are midpoints of two decimetre bounds. The height separates
-// nested sections with identical bounds. Keep all 44 bits in a JS Number.
-const section=(x,y,z)=>((x+32768)*65536+(y+32768))*4096+z;
+// nested sections with identical bounds. Keep all 52 bits in a JS Number.
+const section=(x,y,z)=>((x+524288)*1048576+(y+524288))*4096+z;
 
 function decode(encoded){
  if(Uint8Array.fromBase64)return Uint8Array.fromBase64(encoded);
@@ -22,7 +22,8 @@ function words(bytes){
 }
 
 function lookup(encoded){
- const data=words(decode(encoded.slice(0,encoded.indexOf('.'))));
+ const table=decode(encoded.slice(0,encoded.indexOf('.')));
+ const data=new Int32Array(table.buffer,table.byteOffset,table.length/4);
  const records=new Map();
  let at=0,start=0;
  while(at<data.length){
@@ -84,7 +85,7 @@ export function towerLayer(atlas){
  const encoded=atlas.route.towerData;
  let records,data;
  layer={emit(f,position,info,index){
-  if(Math.abs(f.cx)>1500||Math.abs(f.cy)>1500)return false;
+  if(f.value>=409.6||Math.abs(f.cx)>=26214||Math.abs(f.cy)>=26214)return false;
   records??=lookup(encoded);
   const match=records.get(section(Math.round(f.cx*20),Math.round(f.cy*20),Math.round(f.value*10)));
   if(match===undefined)return false;

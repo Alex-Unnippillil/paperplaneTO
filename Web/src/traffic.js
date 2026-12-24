@@ -25,6 +25,24 @@ export const roadShader=`
     diffuseColor.rgb+=vec3(.46,.29,.12)*spot*night;
   }
   if(detail>.001){
+    // Local coarse aggregate, resurfaced patches and expansion cuts.
+    // Anchor to the city grid so a painted detail cannot slide with the eye.
+    vec2 footprint=abs(dxMap)+abs(dyMap);
+    float texel=max(footprint.x,footprint.y);
+    float approach=streetDetail*(1.-smoothstep(62.,163.,dRange));
+    if(approach>.001){
+     vec2 patchUV=vec2(lateral,kind.z)/vec2(2.65,6.5);
+     float noise=fb(vWorld.xy*4.7);
+     patchUV+=.016*(noise-.5);
+     vec2 joint=min(fract(patchUV),1.-fract(patchUV))*vec2(2.65,6.5);
+     float block=rnd(floor(patchUV));
+     float repair=step(.82,block)*smoothstep(7.,10.,along);
+     float seam=1.-smoothstep(.015,.031+texel,min(joint.x,joint.y));
+     float granules=fb(vWorld.xy*17.)-.5;
+     float grain=(noise-.5)*.31+.44*granules*(1.-smoothstep(.021,.098,texel));
+     float track=1.-smoothstep(.015,.052+texel,abs(curb-1.39+.035*noise));
+     diffuseColor.rgb*=1.+approach*((grain-repair*(.17+.32*seam)-track*.22)*(1.-smoothstep(.12,.54,texel)));
+    }
     float pebble=fb(vWorld.xy*2.3);
     float nearRoad=1.-smoothstep(.08,.32,max(aa,ab));
     float roughnessRoad=pebble*.23+fb(vWorld.xy*.16)*.25;

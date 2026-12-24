@@ -1,4 +1,4 @@
-"""Rebuild the browser's downtown surface models from Toronto 3D Massing.
+"""Rebuild the browser's citywide surface models from Toronto 3D Massing.
 
 Follow Docs/Buildings.md through the towers.wkbpack and plates.jsonl stages.
 Run python Tools/structure_data.py work/massing/stage Web/src/structure-data.js
@@ -23,6 +23,13 @@ MODELS = {
     657, 2593, 2658, 2654, 2566, 2573, 2617, 2657, 2656, 2608, 2660, 2568,
     2618, 2567, 2649, 2652, 2620, 2606, 2584, 2607, 2609, 3164, 523, 2615,
     2477, 2498, 2644, 3158, 2750, 2751, 2598, 2582, 756, 3166, 3157,
+    # Additional midtown, waterfront and outer district surfaces. Choose
+    # compact source meshes and avoid repeated IDs and ambiguous roof sections.
+    2501, 2499, 2502, 655, 690, 3162, 2553, 696, 764, 2217, 763, 2577,
+    2602, 2522, 152, 687, 3165, 2163, 2170, 547, 549, 27, 670,
+    926, 754, 928, 403, 546, 562, 541, 542, 543, 565, 401, 2263, 674, 2266,
+    587, 647, 918, 650, 648, 2226, 2224, 652, 1052, 98, 1566, 688,
+    1044, 1046, 1048, 1045, 678, 646,
 }
 
 
@@ -124,17 +131,15 @@ def encode(stage, output):
         rows = sections[bid, height]
         x, y, h = rows[0]
         origin = np.array([x / 20, y / 20, 0.])
-        if abs(x) > 30000 or abs(y) > 30000:
-            continue
         assert h == round(height * 10) and bid not in included
         included.add(bid)
         assert seen.isdisjoint(rows) and len(set(rows)) == len(rows)
-        assert all(max(abs(e), abs(n)) <= 30000 and 0 < value < 4096 for e, n, value in rows)
+        assert all(max(abs(e), abs(n)) < 524288 and 0 < value < 4096 for e, n, value in rows)
         seen.update(rows)
         coords, tri, headings = mesh(bid, data, zmax - height, origin)
         assert max(len(rows), len(coords), len(tri)) < 32768
-        lookup.extend(struct.pack("<HHH", len(rows), len(coords), len(tri)))
-        lookup.extend(np.array(rows, dtype="<i2").tobytes())
+        lookup.extend(struct.pack("<III", len(rows), len(coords), len(tri)))
+        lookup.extend(np.array(rows, dtype="<i4").tobytes())
         record = bytearray()
         record.extend(np.diff(coords, axis=0, prepend=0).astype("<i2").T.tobytes())
         record.extend(np.diff(tri.ravel(), prepend=0).astype("<i2").tobytes())

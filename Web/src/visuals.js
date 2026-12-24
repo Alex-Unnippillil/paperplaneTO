@@ -16,7 +16,7 @@ float fb(vec2 p){
  return mix(mix(rnd(a),rnd(a+vec2(1,0)),b.x),mix(rnd(a+vec2(0,1)),rnd(a+1.),b.x),b.y);
 }
 `;
-const pt='varying vec3 vWorld; varying vec3 kind; varying float streetHeight;';
+const pt='varying vec3 vWorld; varying vec3 kind; varying float streetHeight; flat varying float wallFamily;';
 const fx=`
 uniform vec3 lightDir;
 uniform vec3 skyCol;
@@ -76,6 +76,9 @@ if(K>10.){
 vec2 dxMap=dFdx(vWorld.xy),dyMap=dFdy(vWorld.xy);
 vec3 aerialColor=vec3(0.);
 if(K>1.5&&K<6.5&&abs(K-5.)>.5)aerialColor=ortho(vWorld.xy,dxMap,dyMap);
+// Each wall has one material. Perspective interpolation can flip a
+// half-step rounding tie and change a whole window's blind pattern.
+if(K<1.5)seed=wallFamily;
 if(K<1.5&&seed>.505&&seed<.535){
   ${terminalFacade}
 } else if(K<1.5){
@@ -141,6 +144,22 @@ if(K<1.5&&seed>.505&&seed<.535){
   diffuseColor.rgb=ground*vec3(.99,1.035,1.01)+vec3(.004,.005,.004);
 } else if(K<4.5){
   diffuseColor.rgb=mix(aerialColor,vec3(.075,.177,.056),.4);
+  // Grass and small patches of dry soil disappear into the aerial layer
+  // at distance. Mottle in metres, never in screen coordinates.
+  float nearby=streetDetail*(1.-smoothstep(45.,146.,dRange));
+  if(nearby>.001){
+   vec2 pixel=abs(dxMap)+abs(dyMap);
+   float px=max(pixel.x,pixel.y);
+   float meadow=fb(vWorld.xy*.387);
+   float tuft=fb(vWorld.xy*vec2(8.,5.2));
+   float grass=rnd(floor(vWorld.xy*21.))-.5;
+   float lawn=smoothstep(-.009,.064,aerialColor.g-aerialColor.r);
+   float lines=sin(dot(vWorld.xy,vec2(1.87,-.48)));
+   float density=.31*(meadow-.5)+.39*(tuft-.47)*(1.-smoothstep(.06,.23,px));
+   density+=.52*grass*(1.-smoothstep(.019,.064,px));
+   diffuseColor.rgb*=1.+nearby*(density+.061*lawn*lines);
+   diffuseColor.rgb+=vec3(.041,.025,.008)*nearby*(1.-smoothstep(.19,.54,meadow))*lawn;
+  }
 } else if(K<5.5){
   diffuseColor.rgb=vec3(.028,.106,.15);
 } else if(K<6.5){
@@ -165,7 +184,7 @@ export function environment(scene,render,route,tile,city,islands){
  const material=new T.MeshLambertMaterial({side:T.DoubleSide});
  material.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,uniforms);
-   sh.vertexShader=('attribute vec3 info; '+pt+'\n'+sh.vertexShader).replace('#include <begin_vertex>','#include <begin_vertex>\n vWorld=position;kind=info; streetHeight=position.z-floor(info.y)*.25; if(info.x==1.||info.x==11.)kind.y=fract(info.y);');
+   sh.vertexShader=('attribute vec3 info; '+pt+'\n'+sh.vertexShader).replace('#include <begin_vertex>','#include <begin_vertex>\n vWorld=position;kind=info; streetHeight=position.z-floor(info.y)*.25; wallFamily=fract(info.y);');
    // Use radial haze so that changing the view direction cannot expose
    // tiles that were culled at the edge of the forecast visibility.
    sh.vertexShader=sh.vertexShader.replace('#include <fog_vertex>',`

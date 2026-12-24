@@ -66,6 +66,10 @@
  </nav>
 </section>
 <div id="hud" hidden>
+<div id="street" hidden role="status" aria-label="Current street" aria-atomic="true">
+ <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22C10 20 4 13 4 9a8 8 0 1 1 16 0c0 4-6 11-8 13Z" fill="currentColor"/><circle cx="12" cy="9" r="3.2" fill="#10273c"/></svg>
+ <span id="streetName"></span>
+</div>
 <div id="direction"><span id="arrow"></span> <span id="distance"></span></div>
 <div id="telemetry"><div><small>GROUND SPEED</small><strong id="speed">0</strong> km/h</div><div><small>ABOVE GROUND</small><strong id="alt">0</strong> m</div></div>
 <div id="timer"></div><div id="boost"><small>BOOST</small><i><b></b></i></div>
@@ -91,7 +95,7 @@
  <p>Crashes cost three seconds. P or Escape pauses. R restarts. F toggles free flight. M returns to the main menu.</p>
  <p>T changes the light. Y switches weather. Auto cycles over three minutes of flight. Q changes detail. V toggles the frame counter. H hides the instruments.</p>
  <h3>Free flight · Jump to a district</h3>
- <p>Press <b>0</b> for a low pass through the Financial District. Climb as the road rises ahead. Press <b>L</b> to follow a plane down the runway at Billy Bishop.</p><div id="areas"></div>
+ <p>Press <b>0</b> for a low pass through the Financial District. The street name appears below 105 m above the ground when you are near a named road. Use W to climb as the road rises ahead. Press <b>L</b> to follow a plane down the runway at Billy Bishop.</p><div id="areas"></div>
 </section>
-<section id="legal"><h2>Map credits</h2><p>Contains information licensed under the <a href="https://open.toronto.ca/open-data-licence/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>.</p><p>Adapted City of Toronto 3D Massing, aerial imagery, terrain, transportation, green space and shoreline data. The geometry is simplified. Materials and landmark details are interpretations. For play only.</p><p>Paperplane TO · independent WebGL edition. Map attribution applies to the game world. Software notices follow.</p><pre><!--LEGAL--></pre></section></dialog>
+<section id="legal"><h2>Map credits</h2><p>Contains information licensed under the <a href="https://open.toronto.ca/open-data-licence/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>.</p><p>Adapted City of Toronto 3D Massing, aerial imagery, terrain, Centreline street names and roads, green space and shoreline data. The geometry is simplified. Materials and landmark details are interpretations. For play only.</p><p>Paperplane TO · independent WebGL edition. Map attribution applies to the game world. Software notices follow.</p><pre><!--LEGAL--></pre></section></dialog>
 <script>/*code*/</script></body></html>

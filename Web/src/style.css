@@ -170,3 +170,34 @@ body.photography #flight:active{cursor:grabbing}
  #studio nav{gap:3px}
  #studio{bottom:max(2%,env(safe-area-inset-bottom))}
 }
+
+/* Anchor the caption to the flight instruments. On small screens it
+   occupies the wordmark's space, clear of steering and delivery controls. */
+#street{left:4%;bottom:calc(7% + 65px);max-width:43vw;display:flex;gap:9px;align-items:center;
+ padding:9px 15px 9px 11px;background:linear-gradient(108deg,#0b253eef,#15344cde);
+ border:1px solid #c3dcf15c;border-radius:9px;box-shadow:0 2px 9px #0111212b;
+ font-size:clamp(16px,1.3vw,25px);font-weight:700;letter-spacing:-.018em}
+#street svg{width:1.19em;height:1.19em;flex:none;color:#ff9659}
+#streetName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){
+ #street:not([hidden]){animation:streetIn .2s ease-out}
+ @keyframes streetIn{from{opacity:0;transform:translateY(4px)}}
+}
+@media(max-width:730px),(pointer:coarse),(max-height:530px){
+ body.live.streetVisible .brand{visibility:hidden}
+ #street{top:calc(4% + 2px);bottom:auto;left:var(--edge);height:36px;max-width:calc(100% - 225px);
+  gap:6px;padding:6px 10px;font-size:15px}
+}
+@media(max-height:530px) and (orientation:landscape){#street{top:calc(2% + 2px)}}
+@media(max-width:660px) and (orientation:portrait){#street{top:calc(2.5% + 2px)}}
+@media(max-width:560px){
+ body.live.streetVisible #topinfo{visibility:hidden}
+ #street{max-width:calc(100% - 2 * var(--edge) - 55px);font-size:14px}
+}
+@media(min-width:731px) and (min-height:531px) and (pointer:fine){
+ body.delivery #street{max-width:calc(46vw - 132px)}
+}
+@media(max-height:320px) and (orientation:landscape){
+ body.delivery #challenge,body.delivery #direction,body.delivery #send{top:48px}
+ body.delivery #toast{top:90px}
+}

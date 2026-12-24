@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {readFileSync as read, writeFileSync as write, mkdirSync, rmSync, copyFileSync} from 'node:fs';
 import sharp from 'sharp';
-import {surveyCells,tileName} from './src/survey-grid.js';
+import {surveyCells,tileName,nearCells,nearName} from './src/survey-grid.js';
 import {bake} from './bake.mjs';
 
 // Build only the playable site. Never stage .git, build tools or local saves.
@@ -32,11 +32,15 @@ export async function stage(base,archive,assets){
    // use the original survey photographs without a second lossy encode.
    const mip=await sharp(source).resize({width:2304,withoutEnlargement:true}).webp({quality:84}).toBuffer();
    put(name.replace('.jpg','.webp'),mip);
-  }else if(name==='Horizon.bin')put(name,source);
+  }else if(name==='Horizon.bin'||name==='Streets.bin')put(name,source);
   else put(name,deflateSync(source,{level:9}),true);
  }
  for(const [i,j] of surveyCells(JSON.parse(read(base+'/Route.json')))){
   const name=tileName(i,j);
+  put(name,read(base+'/Detail/'+name));
+ }
+ for(const [i,j] of nearCells(JSON.parse(read(base+'/Route.json')))){
+  const name=nearName(i,j);
   put(name,read(base+'/Detail/'+name));
  }
  const total=assets.reduce((n,name)=>n+manifest[name.replace('.jpg','.webp')].bytes,0);

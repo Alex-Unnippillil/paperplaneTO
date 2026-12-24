@@ -11,7 +11,7 @@ if(pages&&standalone)throw Error('Choose either --pages or --offline');
 const worker=buildSync({entryPoints:['src/worker.js'],bundle:true,minify:true,write:false,format:'iife',target:'es2021'}).outputFiles[0].text;
 const src=buildSync({entryPoints:['src/main.js'],bundle:true,minify:true,write:false,format:'iife',target:'es2021',legalComments:'inline'}).outputFiles[0].text;
 const credits=['three','fflate'].map(d=>read('node_modules/'+d+'/LICENSE','utf8')).join('\n\n');
-const assets=['Toronto.0.bin','Toronto.1.bin','Toronto.2.bin','Terrain.bin','Toronto.jpg','City.jpg','Landmarks.bin','Islands.jpg','Horizon.bin','Canopy.bin'];
+const assets=['Toronto.0.bin','Toronto.1.bin','Toronto.2.bin','Terrain.bin','Toronto.jpg','City.jpg','Landmarks.bin','Islands.jpg','Horizon.bin','Canopy.bin','Streets.bin'];
 const route=JSON.parse(read(base+'/Route.json'));
 const archive=Buffer.concat(assets.slice(0,3).map(f=>read(base+'/'+f)));
 const horizon=bake(archive);

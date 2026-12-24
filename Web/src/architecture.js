@@ -31,6 +31,7 @@ export const facade=`
   if(stone){frames=vec3(.82,.806,.781);tint=vec3(.068,.088,.108);}
   if(red){frames=vec3(.39,.13,.085);tint=vec3(.126,.099,.1);}
   if(seed>.975){frames=vec3(.468,.309,.118);tint=vec3(.372,.225,.085);}
+  float nearFace=streetDetail*(1.-smoothstep(58.,155.,dRange))*(1.-smoothstep(.045,.16,max(slope.x,slope.y)));
   if(!tower){
    frames=brick?mix(vec3(.115,.056,.035),vec3(.449,.166,.079),seed*3.3)
                :mix(vec3(.253,.243,.227),vec3(.65,.604,.52),(seed-.29)*4.7);
@@ -42,6 +43,21 @@ export const facade=`
     vec2 joint=smoothstep(vec2(.025,.06)-.5*footprint,vec2(.025,.06)+.5*footprint,.5-abs(fract(bond)-.5));
     vec3 masonry=mix(vec3(.31,.278,.218),frames*(.73+.46*rnd(floor(bond))),joint.x*joint.y);
     frames=mix(masonry,frames,smoothstep(.28,1.,footprint.y));
+   }
+   if(nearFace>.001){
+    // Water streaking under sills, dark mortar returns and raised reveals.
+    vec2 border=(seam-margin)*moduleSize;
+    float reveal=min(border.x,border.y);
+    float width=max(.009,max(slope.x,slope.y)*1.4);
+    float casing=1.-smoothstep(.045,.075+width,abs(reveal+.046));
+    float bevel=smoothstep(-.07,-.02,reveal)*(1.-smoothstep(.01,.08,reveal));
+    float rainfall=fb(vec2(wall.x*2.86,wall.y*.35));
+    float run=(1.-smoothstep(.0,.12,seam.y))*smoothstep(.12,.33,seam.x);
+    frames*=1.+nearFace*(.18*(rainfall-.5)-run*(.14+.21*wet)*rainfall);
+    frames=mix(frames,vec3(.37,.33,.28),casing*.71*nearFace);
+    frames*=1.-bevel*.62*nearFace;
+    float cap=1.-smoothstep(.025,.054+width,abs((cell.y-.873)*moduleSize.y));
+    frames=mix(frames,vec3(.336,.325,.300),cap*.74*step(.138,seam.x)*nearFace);
    }
    // Recessed lintels, stone sills and vertical sash dividers.
    float sill=(1.-smoothstep(.018,.034+slope.y,abs(cell.y-.143)))*step(.127,seam.x);
@@ -87,6 +103,23 @@ export const facade=`
   }
   float blinds=step(.75,row)*smoothstep(.28+.36*lit,.34+.36*lit+slope.y,cell.y)*fade;
   mirror=mix(mirror,vec3(.34,.32,.265),.35*blinds);
+  if(nearFace>.001){
+   // Window trim and partial roller blinds in local facade space. Use
+   // explicit pixel widths to remove fine slats as the glider banks away.
+   float vpx=max(.004,slope.y);
+   float angleShade=1.-smoothstep(.0,.085,min(seam.x-margin.x,seam.y-margin.y));
+   float mullion=1.-smoothstep(.008,.012+vpx,abs(cell.y-(tower?.74:.62)));
+   float casement=(tower?.62:.92)*mullion*(1.-smoothstep(.026,.073,vpx));
+   float blindH=mix(.32,.77,row);
+   float blind=step(.52,lit)*smoothstep(blindH-vpx,blindH+vpx,cell.y);
+   float slat=cos(wall.y*61.)*(1.-smoothstep(.004,.018,vpx));
+   vec3 cotton=mix(vec3(.23,.202,.163),vec3(.163,.218,.26),row);
+   mirror=mix(mirror,cotton*(.93+.16*slat),nearFace*blind*.65);
+   mirror=mix(mirror,vec3(.06,.069,.077),nearFace*casement);
+   mirror*=1.-.5*angleShade*nearFace;
+   float skyBand=smoothstep(.04,.59,ray.z+.21*env);
+   luminous+=nearFace*pane*(.037+.102*skyBand)*mix(hazeCol,skyCol,skyBand)*(.4+.6*lit)*(1.-night);
+  }
   float sunSpec=pow(max(0.,dot(ray,lightDir)),58.);
   luminous+=vec3(1.,.77,.54)*sunSpec*1.35*(1.-cloud)*(1.-night)*pane;
   vec3 lamp=mix(vec3(1.,.55,.19),vec3(.58,.76,.98),smoothstep(.64,.99,lit));

@@ -19,6 +19,7 @@ import {Challenges} from './challenges.js';
 
 import {towerData} from './structure-data.js';
 import {Survey} from './survey.js';
+import {StreetIndex,StreetCaption} from './street-names.js';
 import {furniture} from './furniture.js';
 import {rail} from './rail.js';
 
@@ -43,7 +44,7 @@ async function localAssets(){
   $('pick').onchange=async event=>{
    const input=[...event.target.files],files=FILES.map(name=>input.find(f=>f.name===name));
    if(files.some(f=>!f)){$('problem').textContent='Choose the folder with the city .bin and .jpg files.';return}
-   for(const f of input)if(/^Survey[0-9]+\.webp$/.test(f.name))localDetail.set(f.name,f);
+   for(const f of input)if(/^(Survey|Close)[0-9]+\.webp$/.test(f.name))localDetail.set(f.name,f);
    $('choose').hidden=true;$('problem').textContent='';
    resolve(await Promise.all(files.map(async f=>new Uint8Array(await f.arrayBuffer()))));
   };
@@ -112,7 +113,8 @@ async function boot(){
   env.uniforms[slot].value=photo;renderer.initTexture(photo);
  }
  show(92,'Planting the canopy');await waitFrame();
- const canopy=bundle[9];
+ const canopy=bundle[9],streetIndex=new StreetIndex(bundle[10]);
+ const caption=new StreetCaption(streetIndex);
  bundle.length=0;
  const climate=new Weather(),rain=precipitation(scene,env.uniforms);
  const forest=trees(canopy,atlas,scene,env.uniforms);
@@ -121,7 +123,7 @@ async function boot(){
  const reflections=harbor(scene,renderer,env.uniforms);
  const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
  const games=new Challenges(scene),drive=traffic(atlas,scene,env.uniforms);
- const furnishings=furniture(atlas,scene,env.uniforms),trains=rail(atlas,scene,env.uniforms);
+ const furnishings=furniture(atlas,scene,env.uniforms,streetIndex),trains=rail(atlas,scene,env.uniforms);
  const airfield=airport(atlas,scene,env.uniforms),mail=mailVisuals(scene);
  let runwayStart=0,mailPitch=0;
  const panel=async(name,size)=>{
@@ -201,6 +203,7 @@ async function boot(){
  }
  function flash(str){$('toast').textContent=str;$('toast').hidden=false;toastLeft=1.45}
  function snap(){
+  caption.reset();
   atlas.prewarm(pilot.pos);arm=1;treeX=Infinity;updateRange();renderer.shadowMap.needsUpdate=true;
   camYaw=pilot.yaw;camPitch=pilot.pitch;
   for(const l of trails)l.userData.empty=true;
@@ -360,7 +363,13 @@ async function boot(){
   const p=pilot.pos,g=games.mode?games.target:pilot.free?null:WORLD.gates[pilot.index];
   const heading=(360+Math.round(pilot.yaw*180/Math.PI)%360)%360;
   renderText($('speed'),Math.round(pilot.groundSpeed*3.6));
-  renderText($('alt'),Math.round(p[2]-atlas.alt(...p)));
+  const agl=p[2]-atlas.alt(p[0],p[1]);
+  renderText($('alt'),Math.round(agl));
+  const street=caption.update(p[0],p[1],agl,pilot.yaw);
+  const captionBox=$('street');
+  if(captionBox.hidden===!!street)captionBox.hidden=!street;
+  if(street)renderText($('streetName'),street.name);
+  document.body.classList.toggle('streetVisible',!!street&&hud);
   renderText($('compass'),['N','NE','E','SE','S','SW','W','NW'][Math.round(heading/45)%8]+'  '+String(heading).padStart(3,'0')+'°');
   renderText($('timer'),timeStr(games.mode?games.remaining:pilot.elapsed));
   $('timer').classList.toggle('short',!!games.mode&&games.remaining<=10);
@@ -462,6 +471,13 @@ async function boot(){
   reflections.draw(cam,high,climate.elapsed);
   renderer.render(scene,cam);
  }
+ function stepSurvey(dt,cold=false){
+  const [x,y,z]=pilot.pos;
+  const eye=cam.position;
+  // A cold jump has no valid chase camera until the first frame.
+  const height=cold||Math.hypot(x-eye.x,y-eye.y)>40?z-atlas.alt(x,y):eye.z-atlas.alt(eye.x,eye.y);
+  return survey.step(pilot.pos,pilot.yaw,pilot.speed,dt,high,height);
+ }
  function frame(ms){
   if(lost){last=ms;requestAnimationFrame(frame);return}
   const dt=Math.min(.10,Math.max(0,(ms-last)*.001));last=ms;
@@ -472,7 +488,7 @@ async function boot(){
    if(!document.hidden){
     streets.process(false,Math.max(dt,1/60));
     env.transition.x=streets.visibleRadius;
-    survey.step(pilot.pos,pilot.yaw,pilot.speed,dt,high);
+    stepSurvey(dt,true);
     if(streets.lowPassReady){
      renderer.shadowMap.needsUpdate=true;flash(WORLD.areas[financial]);
     }
@@ -487,7 +503,7 @@ async function boot(){
    // Cap an idle, animated title at 30 Hz. Keep input, the active
    // flight and streaming responsive even on a high refresh monitor.
    const wasBusy=survey.busy;
-   const updatingMap=survey.step(pilot.pos,pilot.yaw,pilot.speed,dt,high);
+   const updatingMap=stepSurvey(dt);
    if(software?wasBusy&&!survey.busy:updatingMap)renderOnce=true;
    const animate=state==='ready'&&!software&&!reduced&&ms-lastDraw>=32;
    // Software rasterizers can take seconds to draw a city frame. Fill
@@ -518,7 +534,7 @@ async function boot(){
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={photo,airfield,vessels,survey,furnishings,trains,pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
+ if(location.hash==='#test')window.pto={caption,streetIndex,photo,airfield,vessels,survey,furnishings,trains,pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
  requestAnimationFrame(frame);
 }
 on('retry',()=>location.reload());

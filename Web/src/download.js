@@ -50,7 +50,7 @@ export async function download(name,meta,progress=()=>{},optional=false){
 // the remainder of the download. Keep in-flight network work bounded.
 export async function fetchMap(files,site,notify,prepare){
  const names=files.map(f=>site?f.replace('.jpg','.webp'):f);
- const order=[3,8,4,5,7,0,1,2,6,9];
+ const order=[3,8,4,5,7,0,1,2,6,9,...files.slice(10).map((_,i)=>10+i)];
  const sizes=names.map(name=>site?.[name]?.bytes??1),received=sizes.map(()=>0);
  const total=sizes.reduce((a,b)=>a+b,0);
  const result=[];

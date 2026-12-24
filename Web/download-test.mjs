@@ -22,11 +22,11 @@ try{
  globalThis.fetch=async()=>{failures++;return new Response('Unavailable',{status:503})};
  await assert.rejects(download('photo.jpg',meta(data),undefined,true),/HTTP 503/);
  assert.equal(failures,3);
- const names=Array.from({length:10},(_,i)=>i+'.bin');
+ const names=Array.from({length:11},(_,i)=>i+'.bin');
  const site=Object.fromEntries(names.map(name=>[name,{...meta(data),url:name}]));
  let inflight=0,max=0,finished=0,prepared=0,last=0;
  globalThis.fetch=async url=>{
-  assert.match(url,/^Content\/City\/\d\.bin$/);
+  assert.match(url,/^Content\/City\/\d+\.bin$/);
   inflight++;max=Math.max(max,inflight);
   await new Promise(r=>setTimeout(r,5));inflight--;finished++;
   return new Response(data);
@@ -34,8 +34,8 @@ try{
  const result=await fetchMap(names,site,x=>{assert(x>=last&&x<=1);last=x},async(grid,horizon)=>{
   prepared=finished;assert.deepEqual(grid,data);assert.deepEqual(horizon,data);
  });
- assert.equal(max,4);assert.equal(last,1);assert(prepared>0&&prepared<10);
- assert.equal(result.length,10);
+ assert.equal(max,4);assert.equal(last,1);assert(prepared>0&&prepared<names.length);
+ assert.equal(result.length,11);
  await assert.rejects(fetchMap(names,site,()=>{},async()=>{throw Error('invalid horizon')}),/invalid horizon/);
  console.log('Verified retries, corrupt transfers, decompression, bounded parallel downloads and early skyline preparation.');
 }finally{globalThis.fetch=original}

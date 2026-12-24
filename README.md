@@ -4,7 +4,7 @@ Fly a folded paper glider from Toronto Harbour past the CN Tower. Deliver letter
 
 **[Play in your browser](https://alex-unnippillil.github.io/paperplaneTO/)** · [Publishing guide](Docs/Pages.md) · **[Download the playable repository](https://github.com/Alex-Unnippillil/paperplaneTO/archive/refs/heads/main.zip)** · [Unreal Windows build instructions](Docs/Unreal.md) · [Map credits](NOTICE.md)
 
-## Browser edition · 0.7
+## Browser edition · 0.8
 
 [![Paperplane TO title screen with the CN Tower and Rogers Centre](Docs/FlightDeck.png)](https://alex-unnippillil.github.io/paperplaneTO/)
 
@@ -20,6 +20,25 @@ Fly a folded paper glider from Toronto Harbour past the CN Tower. Deliver letter
 
 Rolls earn 100 points and loops earn 160 before bonuses. A collision costs three seconds and breaks a stunt combo. Harbour Dash puts you back at your last star. Each mode stores its own best result locally when your browser allows it. To try again press **R**. Press **M** to return to the title screen.
 
+## Fly at street level
+
+Press **0** to start about 18 m above **Bay Street**, looking towards Wellington Street West. Hold **W** to climb as the ground rises. Use **R** to repeat the pass and **N** to switch to the nose camera.
+
+| Bay Street approaching Wellington | King Street West at Bay |
+| --- | --- |
+| [![The Bay Street caption above the flight instruments](Docs/BayStreet.png)](Docs/BayStreet.png) | [![King Street West with the blue Bay St sign at the lights](Docs/KingStreetWest.png)](Docs/KingStreetWest.png) |
+
+The location pin shows a nearby street when you descend to 105 m above terrain. It uses your heading to hold the same name through intersections. The caption disappears above 120 m or away from mapped roads. **H** hides it with the rest of the instruments. On small screens the name takes the place of the wordmark. At major intersections look for blue signs naming the cross street.
+
+The game downloads 32.4 MB of map data plus the game page before takeoff. The street names work offline from **Streets.bin**. No location permission or geocoding service is needed. Two optional sets of aerial images sharpen selected areas as you approach. The camera's height over terrain controls the extra detail on roads, parks and buildings throughout the city.
+
+| Graphics setting | Local aerial images | Close-up aerial images |
+| --- | --- | --- |
+| High | Up to nine at 25 cm per pixel | Up to two at 12.5 cm per pixel |
+| Performance | Up to four at 50 cm per pixel | One at about 16.7 cm per pixel |
+
+Use **Q** to switch. The extra 52 close-up tiles cover parts of downtown, the airport and selected district starts. The pixel sizes are sample spacings. The original photographs vary in sharpness and date. Where a tile is missing, the game keeps the coarser imagery visible.
+
 ## Fly the harbour
 
 | Island mail, approaching the first ferry | Billy Bishop, looking across the apron |
@@ -32,10 +51,6 @@ Rolls earn 100 points and loops earn 160 before bonuses. A collision costs three
 
 **Take a picture.** Press **O** in flight or pick **Photo mode** while paused. Drag or use the arrow keys to orbit, then use the wheel or **+** and **−** to zoom. Hide the glider for an unobstructed view. **Save PNG** exports the current render without interface elements. Press **O** to resume with the flight clock unchanged.
 
-**Fly the Financial District.** Press **0** at the title screen or choose **Controls → Financial District**. The glider starts about 18 m above the street. Look for signal heads at the crossing, the transit shelter on the left and the lobby windows. Hold **W** to climb as the road rises. **R** repeats the pass.
-
-The hosted build starts with 31.4 MB of map files plus the game page. After takeoff becomes available, 73 optional aerial tiles sharpen selected locations as you approach them. **High** shows up to nine nearby tiles at 25 cm per pixel and upgrades the regional photos. **Performance** uses up to four tiles at half resolution and skips the large regional downloads. Both modes keep the underlying map visible when a tile is missing. Press **Q** to switch.
-
 ## City details and performance
 
 | Financial District at street level | Approach from the harbour |
@@ -44,9 +59,9 @@ The hosted build starts with 31.4 MB of map files plus the game page. After take
 
 Both captures show the browser game in daylight on High, with nearby detail tiles loaded.
 
-The browser uses the original 3D faces from 35 downtown building complexes in place of 274 simplified sections. Look for the changes in the stepped roofs, angled glazing and colonnades. Their collision shapes still use the original outlines. Some spaces under overhangs are closed to the glider.
+The browser uses the original 3D faces from 90 building complexes across the city in place of 760 simplified sections. Look for the changes in the stepped roofs, angled glazing and colonnades. Their collision shapes still use the original outlines. Some spaces under overhangs are closed to the glider.
 
-Around Union Station, three animated double-deck trains run along selected portions of the mapped rail network. Sidewalks follow the road geometry, with concrete joints and dropped curbs. Street trees, benches, bins, bus shelters and working signal lights are placed procedurally. The signal timing is independent of vehicle movement. Shops, lobby doors and plaza paving are visual approximations.
+Around Union Station, three animated double-deck trains run along selected portions of the mapped rail network. Sidewalks follow the road geometry, with concrete joints and dropped curbs. Street trees, slatted benches, bins, bus shelters and working signal lights are placed procedurally. Lower passes reveal parked bicycles, hydrants, planters and projecting ledges on nearby buildings. The signal timing is independent of vehicle movement. Shops, lobby doors and plaza paving are visual approximations.
 
 Look down through the open roof at Rogers Centre to see the seats, aisles, diamond and striped outfield. Fly past the CN Tower for deck railings, observation windows and animated lift lighting. The curved City Hall wings have distinct inner glazing and ribbed outer walls. Six downtown tower groups have location-specific finishes. Building shaders add masonry joints, recessed windows, office blinds, shallow interior parallax and rooftop details. These finishes are artistic interpretations.
 
@@ -70,7 +85,7 @@ For a low waterfront pass, start in free flight with **1**, circle south over th
 
 ## Play offline on a desktop
 
-1. Extract the entire ZIP. Open **Play.html** in Chrome or Edge with WebGL 2 and hardware acceleration enabled.
+1. Extract the entire ZIP. Use the matching **Content/City** folder from this release. Open **Play.html** in Chrome or Edge with WebGL 2 and hardware acceleration enabled.
 2. Click **Select Content / City folder** and choose the extracted project's **Content/City** folder. The browser reads the map locally. No data is uploaded. The game works offline.
 3. Press **Enter** to start. Leave the controls neutral for about 11 seconds to clear the first ring. As you pass through it, bank slightly right to clear the CN Tower on its east side. Press **F** to explore without a timer objective.
 

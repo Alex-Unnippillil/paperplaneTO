@@ -25,7 +25,7 @@ for(let x=-2;x<2;x+=2)for(let y=-2;y<2;y+=2){
  for(const id of ids)install(local,[id],false);
 }
 const step=furniture(local,scene,uniforms),parts=scene.children.filter(o=>o.isInstancedMesh);
-assert.equal(parts.length,4);
+assert.equal(parts.length,8);
 const counts=()=>parts.map(o=>o.count);
 function draw(pos,high){
  const times=[];
@@ -46,6 +46,12 @@ for(const part of parts){
  assert(attr.normal.array.every(Number.isFinite));
  for(let i=0;i<part.count;i++){
   const [x,y,z]=part.instanceMatrix.array.slice(i*16+12,i*16+15);
+  if(part.name==='Kerbside ledges'){
+   const width=Math.hypot(...part.instanceMatrix.array.slice(i*16,i*16+2));
+   assert(width>=4&&width<=90);
+   assert(z>local.alt(x,y)-2);
+   continue;
+  }
   assert(Math.abs(z-local.alt(x,y)-.5)<.1);
   assert.equal(local.collision([x,y,z+1.8]),'');
  }

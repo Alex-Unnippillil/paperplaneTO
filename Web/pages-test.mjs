@@ -6,7 +6,7 @@ import {output} from './pages.mjs';
 import {Atlas} from './src/world.js';
 import {meshData} from './src/mesh.js';
 import {towerData} from './src/structure-data.js';
-import {surveyCells,tileName,edgePixels} from './src/survey-grid.js';
+import {surveyCells,tileName,edgePixels,nearCells,nearName} from './src/survey-grid.js';
 import sharp from 'sharp';
 
 const base=process.env.PTO_CITY||'../Content/City';
@@ -15,14 +15,17 @@ const [site,route,files]=html.match(/const SITE=(.+?), WORLD=(.+?), FILES=(.+?),
 assert(html.includes(', PACK=null;'));
 const ids=Array.from(html.split('<script>')[0].matchAll(/\sid="([^"]+)"/g),m=>m[1]);
 assert.equal(new Set(ids).size,ids.length,'Duplicate UI id could shadow a control');
-for(const id of ['go','free','dash','stunt','mail','send','sendHint','photo','studio','returnFlight','savePhoto','weather','light','help','quality'])assert(ids.includes(id));
+for(const id of ['go','free','dash','stunt','mail','send','sendHint','photo','studio','returnFlight','savePhoto','street','streetName','weather','light','help','quality'])assert(ids.includes(id));
 assert.deepEqual(route,JSON.parse(read(base+'/Route.json')));
 route.towerData=towerData;
 const panels=new Set(surveyCells(route).map(([i,j])=>tileName(i,j)));
+for(const [i,j] of nearCells(route))panels.add(nearName(i,j));
+assert.equal(panels.size,125);
 assert.deepEqual(readdirSync(output).sort(),['.nojekyll','Content','NOTICE.md','index.html']);
 assert.deepEqual(readdirSync(output+'/Content'),['City']);
 assert.deepEqual(readdirSync(output+'/Content/City').sort(),Object.values(site).map(x=>x.url).sort());
-assert.equal(files.length,10);
+assert.equal(files.length,11);
+assert.equal(files[10],'Streets.bin');
 let initial=0,previous=0;
 const raw=name=>read(base+'/'+name);
 const buffers={};

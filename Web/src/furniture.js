@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {kerbModel} from './street-props.js';
+import {streetSigns} from './street-signs.js';
 
 // Coordinates in a street section: +x along the kerb, +y away from
 // traffic, z above the sidewalk. Lens codes 1..3 denote red/amber/green,
@@ -29,8 +31,13 @@ function model(kind){
  const pole=0x6e7980,frame=0x32434a,silver=0xbcc7cd,yellow=0xffab22;
  function bench(x,y){
   for(const s of [-1,1])box(x+s*.76,y,-.25,.082,.39,.69,frame);
-  box(x,y,.43,1.9,.48,.085,0x9b7451);
-  box(x,y+.21,.5,1.9,.087,.32,0xb58c60);
+  for(let i=0;i<4;i++)box(x,y-.18+i*.12,.43,1.9,.101,.067,i%2?0x946345:0xac7e52);
+  for(const s of [-1,1]){
+   box(x+s*.76,y+.21,.38,.07,.07,.54,frame);
+   box(x+s*.76,y-.18,.48,.06,.06,.22,frame);
+   box(x+s*.76,y,.69,.06,.43,.05,frame);
+  }
+  for(let i=0;i<3;i++)box(x,y+.16,.56+i*.121,1.89,.052,.1,i%2?0xba9269:0xb17c50);
  }
  if(kind==='signals'){
   box(0,0,-.4,.32,.32,.98,frame);
@@ -44,9 +51,12 @@ function model(kind){
    box(.265,-4.23,z+.159,.22,.39,.052,0x14191d);
    disc(.165,-4.23,z,.155,[0xff3628,0xffab15,0x19ec94][i],i+1);
   }
-  // Blue street blade with a bright reflective edge. No fake street names.
-  box(0,-1.22,6.02,.055,2.14,.58,0x1e4e88);
-  box(.032,-1.22,6.43,.025,2.06,.035,0xf5e6d0);
+  // Reflective street blades, with lettering facing both approaches.
+  box(0,-1.66,5.87,.075,3.04,.684,0x154b85);
+  for(const side of [-1,1]){
+   const x=side*.043;
+   face(0xffffff,side>0?7:8,[x,-3.18,5.87],[x,-.14,5.87],[x,-.14,6.554],[x,-3.18,6.554]);
+  }
   box(0,-.29,2.73,.36,.45,.49,yellow);
   box(.183,-.29,2.775,.021,.37,.4,0x202326);
  }else if(kind==='shelters'){
@@ -74,6 +84,13 @@ function model(kind){
   box(-1.13,0,1.01,.67,.61,.07,silver);
   box(-1.13,-.296,.71,.48,.02,.19,0x131d22);
   box(-1.13,-.296,.52,.49,.021,.104,0x175891);
+ }else if(kind==='ledges'){
+  // Stepped precast cap and undercut with an inset drip edge.
+  box(0,-.061,-.15,1,.149,.115,0x836e5b);
+  box(0,-.102,-.061,1,.239,.116,0xc1b5a3);
+  box(0,-.099,.048,1,.228,.022,0x6e767b);
+ }else if(kind!=='trees'){
+  kerbModel(kind,face,box);
  }else{
   // Street trees use a planter and overlapping, asymmetrical crowns. The
   // existing city canopy is independently sourced from wooded-area polygons.
@@ -104,28 +121,40 @@ function model(kind){
  return g;
 }
 
-function material(u,time,reach){
+function material(u,time,reach,atlas){
  const m=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
  m.onBeforeCompile=sh=>{
   Object.assign(sh.uniforms,{streetTime:time,streetReach:reach,streetNight:u.night,streetWet:u.wet,streetWind:u.wind});
-  const shared='varying vec3 local; varying float partCode,stage;\n';
-  sh.vertexShader=shared+'uniform float streetTime,streetReach,streetWind; attribute float phase,fitting;\n'+
+  sh.uniforms.streetMap={value:atlas?.map??null};
+  const shared='varying vec3 local; varying float partCode,stage,streetSlot;\n';
+  sh.vertexShader=shared+'uniform float streetTime,streetReach,streetWind; attribute float phase,fitting,blade;\n'+
    sh.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
-    local=position;partCode=fitting;
+    local=position;partCode=fitting;streetSlot=blade;
     float range=distance(cameraPosition,instanceMatrix[3].xyz);
     if(fitting>4.5&&fitting<5.5){
      float gust=sin(streetTime*2.15+dot(instanceMatrix[3].xy,vec2(-.088,.047)));
      transformed.x+=streetWind*.009*position.z*position.z*(.6+.55*gust);
     }
-    transformed*=1.-smoothstep(.74*streetReach,streetReach,range);
+    float reach=phase<0.?streetReach*.50:streetReach;
+    float scale=1.-smoothstep(.74*reach,reach,range);
+    if(phase< -1.5)transformed.yz*=scale;
+    else transformed*=scale;
     float cycle=mod(streetTime+phase,48.);
     stage=cycle<20.?3.:cycle<23.?2.:1.;
    `);
-  sh.fragmentShader=shared+'uniform float streetNight,streetWet;\n'+
+  sh.fragmentShader=shared+'uniform sampler2D streetMap;uniform float streetNight,streetWet;\n'+
    sh.fragmentShader.replace('#include <color_fragment>',`
     #include <color_fragment>
-    if(partCode>5.5){
+    if(partCode>6.5){
+     vec2 uv=vec2(.5+(local.y+1.66)*(partCode<7.5?1.:-1.)/3.04,(local.z-5.87)/.684);
+     uv=clamp(uv,.015,.985);
+     float slot=floor(streetSlot+.5);
+     uv+=vec2(mod(slot,4.),15.-floor(slot*.25));
+     vec3 face=vec3(.009,.071,.235);
+     if(streetSlot>=0.)face=mix(texture2D(streetMap,uv/vec2(4.,16.)).rgb,face,smoothstep(45.,116.,length(vViewPosition)));
+     diffuseColor.rgb=face;
+    }else if(partCode>5.5){
      // Tinted, stippled safety glass keeps the two sides depth-correct
      // in a single opaque, instanced pass.
      float pattern=fract(dot(floor(gl_FragCoord.xy),vec2(.3125,.5625)));
@@ -146,6 +175,7 @@ function material(u,time,reach){
      if(abs(stage-partCode)<.5)totalEmissiveRadiance+=diffuseColor.rgb*(1.6+streetNight);
      else diffuseColor.rgb*=.045;
     }
+    if(partCode>6.5)totalEmissiveRadiance+=diffuseColor.rgb*(.27+.6*streetNight);
     if(abs(partCode-4.)<.5)totalEmissiveRadiance+=diffuseColor.rgb*(.08+.56*streetNight);
    `);
  };
@@ -158,10 +188,17 @@ function material(u,time,reach){
 const cell=(x,y)=>Math.floor(x/32)*4096+Math.floor(y/32);
 function* inspect(g){
  const p=g.attributes.position.array,tags=g.attributes.info.array,idx=g.index.array;
- const bins=new Map(),paths=[];
+ const bins=new Map(),paths=[],walls=[];
  for(let k=0;k<idx.length;k+=3){
   if(k%3072===0)yield;
   const a=idx[k]*3,tag=tags[a];
+  // Only extruded low-rise wall quads. Skip multipatches, glass
+  // towers, triangulated roof faces and the second triangle of a quad.
+  if((tag===1||tag===11)&&tags[a+2]===0&&tags[a+1]%1<.5&&
+     idx[k+1]===idx[k]+1&&idx[k+2]===idx[k]+2&&idx[k+5]===idx[k]+3&&
+     p[a+2]===p[a+5]&&p[a+8]-p[a+2]>5&&tags[a+5]>4.2&&tags[a+5]<90){
+   walls.push(a);
+  }
   if(tag===16&&tags[a+1]>Math.round(tags[a+1])&&idx[k+1]===idx[k]+1){
    const x=(p[a]+p[a+9])*.5,y=(p[a+1]+p[a+10])*.5;
    const u=(p[a+3]+p[a+6])*.5,v=(p[a+4]+p[a+7])*.5;
@@ -184,7 +221,7 @@ function* inspect(g){
    bucket.push(k);
   }
  }
- return {bins,paths,p,idx,tags,checks:new Map()};
+ return {bins,paths,walls,p,idx,tags,checks:new Map()};
 }
 
 function clear(parts,x,y){
@@ -222,13 +259,16 @@ function clear(parts,x,y){
 const seed=n=>{const v=Math.sin(n)*3411.9;return v-Math.floor(v)};
 const node=(x,y)=>Math.round(x*10)*1e6+Math.round(y*10);
 const size={
- signals:[.23,.23,190],shelters:[2.48,.83,44],benches:[1.46,.36,84],trees:[1.68,1.25,390]
+ signals:[.23,.23,190],shelters:[2.48,.83,44],benches:[1.46,.36,84],trees:[1.68,1.25,390],
+ cycles:[.94,.32,68],hydrants:[.29,.31,75],planters:[1.06,.35,84],ledges:[0,0,1450]
 };
-export function furniture(atlas,scene,u){
- const time={value:0},reach={value:0},mat=material(u,time,reach);
+export function furniture(atlas,scene,u,index){
+ const signs=index&&streetSigns(),labels=[];
+ const time={value:0},reach={value:0},mat=material(u,time,reach,signs);
  const groups={},pending={},matrix=new T.Matrix4(),streetTiles=new Map();
  for(const [kind,[,,capacity]] of Object.entries(size)){
   const g=model(kind);
+  g.setAttribute('blade',new T.InstancedBufferAttribute(new Float32Array(capacity).fill(-1),1));
   g.setAttribute('phase',new T.InstancedBufferAttribute(new Float32Array(capacity),1));
   const batch=groups[kind]=new T.InstancedMesh(g,mat,capacity);
   pending[kind]={count:0,matrices:new Float32Array(16*capacity),phases:new Float32Array(capacity)};
@@ -293,6 +333,9 @@ export function furniture(atlas,scene,u){
     const station=Math.max(11.8,cross.width*.5+2.2);
     const offset=Math.abs(dx*major.dx+dy*major.dy)<.65?24:0;
     yield;
+    // The street seen across this approach is the one on its sign.
+    const heading=Math.atan2(cross.dx,cross.dy);
+    labels[pending.signals.count]=index?.nearest(a,b,heading,null,true)?.sign;
     place('signals',a+dx*station+dy*side,b+dy*station-dx*side,-dx,-dy,width,phase+offset);
    }
   }
@@ -313,6 +356,58 @@ export function furniture(atlas,scene,u){
     }
    }
   }
+  // Anchor a second, shorter-range set between the lamps and main
+  // stations. Include local side streets that have narrower footpaths.
+  // The 80 m margin covers movement between placement scans.
+  const limit=radius*.5+80;
+  for(const path of paths){
+   const {width,segments,length}=path;
+   if(length<44)continue;
+   let i=0;
+   for(let arc=26;arc<length-16;arc+=37){
+    while(i+1<segments.length&&segments[i+1].arc<arc)i++;
+    const {x:a,y:b,dx,dy,arc:start}=segments[i];
+    const e=a+dx*(arc-start),n=b+dy*(arc-start);
+    if((e-x)**2+(n-y)**2>limit*limit)continue;
+    yield;
+    const roll=seed(e*.47+n*.25);
+    const sign=seed(a*.124+b*.21+arc)>.5?1:-1;
+    const offset=sign*(width*.5+(width<11?.84:1.02));
+    const kind=roll<.32?'cycles':roll<.65?'hydrants':'planters';
+    place(kind,e-dy*offset,n+dx*offset,dx*sign,dy*sign,width,-1);
+   }
+  }
+  // Reuse wall coordinates of the installed mesh. Select the nearest
+  // masonry buildings first so even dense residential blocks are bounded.
+  const bands=pending.ledges,candidates=[];
+  let tested=0;
+  for(const {p,walls,tags} of parts)for(const a of walls){
+   if(++tested%512===0)yield;
+   const ex=(p[a]+p[a+3])*.5,ny=(p[a+1]+p[a+4])*.5;
+   const d2=(ex-x)**2+(ny-y)**2;
+   if(d2>limit*limit)continue;
+   candidates.push({d2,p,tags,a,ex,ny});
+  }
+  candidates.sort((a,b)=>a.d2-b.d2);
+  const cap=size.ledges[2];
+  for(const {p,tags,a,ex,ny} of candidates){
+   if(bands.count>=cap)break;
+   if(++tested%64===0)yield;
+   const dx=p[a+3]-p[a],dy=p[a+4]-p[a+1],len=tags[a+5];
+   const h=p[a+8],ground=Math.floor(tags[a+1])*.25;
+   function trim(z,width,depth){
+    const scale=width/len;
+    matrix.set(dx*scale,-dy/len*depth,0,ex,dy*scale,dx/len*depth,0,ny,0,0,depth,z,0,0,0,1);
+    bands.phases[bands.count]=-2;
+    matrix.toArray(bands.matrices,bands.count++*16);
+   }
+   trim(h-.045,len,1.17);
+   if(tags[a+1]%1>.29)continue;
+   // Match the shader's 3.18 m floor grid and keep clear of shop windows.
+   for(let z=Math.ceil((ground+4.67)/3.18)*3.18+.43;z<h-.8&&bands.count<cap;z+=3.18){
+    trim(z,len-.04,.76);
+   }
+  }
   // Publish the new buffers together. Existing instances keep rendering
   // while nearby placement checks are spread over several frames.
   for(const [kind,batch] of Object.entries(groups)){
@@ -321,6 +416,10 @@ export function furniture(atlas,scene,u){
    batch.visible=batch.count>0;
    if(batch.visible){
     batch.instanceMatrix.array.set(next.matrices);
+    if(kind==='signals'&&signs){
+     const blade=batch.geometry.attributes.blade;
+     signs.write(labels,batch.count,blade.array);blade.needsUpdate=true;
+    }
     batch.geometry.attributes.phase.array.set(next.phases);
     batch.geometry.attributes.phase.needsUpdate=true;
     batch.instanceMatrix.needsUpdate=true;
@@ -356,6 +455,12 @@ export function furniture(atlas,scene,u){
     if(shift>radius)streetTiles.clear();
     return;
    }
+  }
+  // Skip the three fine-detail draws above the visible range, including
+  // vertical climbs that leave the horizontal placement cells unchanged.
+  for(const kind of ['cycles','hydrants','planters','ledges']){
+   const part=groups[kind];
+   part.visible=finished&&part.count>0&&z-atlas.alt(x,y)<radius*.5+28;
   }
   if(quality===high&&finished&&shift<70&&!job)return;
   // Stream only already-installed meshes. Leave time in the frame for
