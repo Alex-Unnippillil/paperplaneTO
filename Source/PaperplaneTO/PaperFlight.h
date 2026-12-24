@@ -6,6 +6,10 @@
 #include "PaperFlight.generated.h"
 
 class UCameraComponent;
+class UDirectionalLightComponent;
+class UExponentialHeightFogComponent;
+class USkyAtmosphereComponent;
+class USkyLightComponent;
 class UMaterialInterface;
 class UProceduralMeshComponent;
 struct FPaperScene;
@@ -33,7 +37,14 @@ private:
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Plane;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Hoop;
     UPROPERTY() TObjectPtr<UMaterialInterface> Paint;
+    UPROPERTY() TObjectPtr<UDirectionalLightComponent> Sun;
+    UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Haze;
+    UPROPERTY() TObjectPtr<USkyAtmosphereComponent> Air;
+    UPROPERTY() TObjectPtr<USkyLightComponent> Sky;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rain;
     TSharedPtr<FPaperScene> Scene;
+    void UpdateWeather(double Dt);
+    void UpdateRain();
     void FrameCamera(double Dt);
     void Stream();
     void ResetFlight(bool bFree,int32 Area);

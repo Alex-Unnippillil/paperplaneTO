@@ -279,16 +279,21 @@ inline void addCanopy(Mesh& m,const Terrain& terrain,const std::vector<Vec>& sit
         m.frustum(base,-.5,h*.44,.24,.14,0x634635,Plain,4);
         // Two lobed rings, a low shaded skirt and a lit crown.
         constexpr int sides=7;
-        const int32_t bot=m.point(base+Vec{0,0,h*.26},{0,0,-1},0x273c21,Foliage,.5,0.);
+        // Oblique metre coordinates keep the sides and tops from sharing
+        // the old collapsed ring UVs. Each tree has one stable gust phase.
+        const double phase=double(hash>>16)/65536.;
+        const int32_t bot=m.point(base+Vec{0,0,h*.26},{0,0,-1},0x273c21,Foliage,0.,h*.26,phase);
         for (int k=0;k<2;++k) for (int j=0;j<sides;++j)
         {
             const double a=angle+Tau*(j+k*.33)/sides;
             const double q=.5+.5*std::sin(a*3.+angle*1.3);
             const Vec d{std::cos(a),std::sin(a),0};
             const Vec p=base+d*(radius*(.82+q*.21-k*.2))+Vec{0,0,h*(.445+.35*k+.085*q)};
-            m.point(p,(d+Vec{0,0,k?.66:-.34}).unit(),k?tint:0x37562b,Foliage,.5+.5*d.x,.5+.5*d.y);
+            const Vec local=p-base;
+            m.point(p,(d+Vec{0,0,k?.66:-.34}).unit(),k?tint:0x37562b,Foliage,
+                    local.x+.32*local.y,local.z+.44*local.y,phase);
         }
-        const int32_t tip=m.point(base+Vec{0,0,h},{0,0,1},tint,Foliage,.5,1.);
+        const int32_t tip=m.point(base+Vec{0,0,h},{0,0,1},tint,Foliage,0.,h,phase);
         for (int j=0;j<sides;++j)
         {
             const int32_t a=bot+1+j,b=bot+1+(j+1)%sides;

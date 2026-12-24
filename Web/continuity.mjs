@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync as read} from 'node:fs';
 import {Atlas,airframeHit,cameraArm,Glider,key} from './src/world.js';
 import {meshData} from './src/mesh.js';
-import {permanent,settings} from './src/layers.js';
+import {permanent,settings,localReach,scanStep,cameraOffset} from './src/layers.js';
 import {StreamingCity} from './src/stream.js';
 import {bake} from './bake.mjs';
 import * as T from 'three';
@@ -29,8 +29,8 @@ assert(!city.collision([-38,-2190,3]),'marina must have open water');
 // At maximum speed there must be several seconds to finish a worker job
 // before any short-range feature crosses the outer fade radius.
 for(const high of [true,false]){
- const {end,fade,preload,evict}=settings(high);
- assert(evict>preload && preload-end>Math.SQRT2*500+80+88*4 && fade>600);
+ const {end,fade,preload,evict,lead}=settings(high);
+ assert(evict>preload+lead && preload-end>localReach+scanStep+cameraOffset+88*4 && fade>600);
 }
 const view=new StreamingCity(city,new T.Scene(),new T.MeshLambertMaterial(),grid);
 let stableBuildings=0,land=0,piers=0,total=0;
@@ -45,7 +45,13 @@ for(const [id,t] of city.tiles){
     assert(f.base<=z-1+.00001&&f.roof+.00001>=z+.5);
    }
   }
-  if(!permanent(f.type,f.value,t.x,t.y))continue;
+  if(!permanent(f.type,f.value,t.x,t.y)){
+   if(f.type===7||(f.type===5&&f.value<8))continue; // orthophoto-only details
+   const width=f.type===5?f.value*.5:0;
+   for(let i=0;i<f.p.length;i+=2)
+    assert(Math.hypot(f.p[i]-t.x*1000-500,f.p[i+1]-t.y*1000-500)+width<=localReach);
+   continue;
+  }
   const a=far[j++];
   assert(a.type===f.type&&a.roof===f.roof&&a.cx===f.cx&&a.cy===f.cy);
   if(f.type===1)stableBuildings++;
@@ -65,22 +71,134 @@ for(const id of [key(-1,-2),key(0,-3),key(0,0),key(1,1),key(-7,-1),key(5,5)]){
   for(let i=0;i<g.info.length;i+=3)assert.equal(g.info[i]<10,stable);
  }
 }
-// Simulate loading and eviction under rapid changes of location. A mesh
-// retained through the hysteresis band must never be replaced in place.
+// A warp never forces synchronous district generation. The fallback must
+// finish in bounded steps and preserve meshes inside the retention band.
+function drain(stream){
+ let frames=0;
+ while(stream.busy){
+  assert(++frames<3000,'stalled queue');
+  const size=stream.active.size,prev=stream.visibleRadius;
+  stream.process();
+  assert(stream.active.size-size<=1);
+  assert(stream.visibleRadius-prev<=60.001);
+  for(const job of stream.missing.values())
+   assert(stream.visibleRadius<=Math.max(0,Math.hypot(job.x-stream.x,job.y-stream.y)-localReach-cameraOffset));
+ }
+ for(const id of stream.wanted)assert(stream.active.has(id));
+ assert.equal(stream.visibleRadius,settings(stream.quality).end);
+}
 for(const high of [true,false]){
  view.quality=high;
  view.refresh(-490,-980,true);view.process(true);
+ assert(!view.active.has(key(0,0))&&view.busy);
+ drain(view);
  const centre=view.active.get(key(0,0));
+ assert(centre);
  for(let step=0;step<=24;step++){
   const x=-490+step*90,y=-980+step*55;
-  view.refresh(x,y);view.process();
+  view.refresh(x,y,false,Math.PI/3,88);view.process();
   assert.equal(centre,view.active.get(key(0,0)));
  }
  const far=route.spawns[4];view.refresh(far[0],far[1],true);view.process(true);
- assert(!view.active.has(key(0,0)));
+ assert.equal(view.active.size,0);assert.equal(view.visibleRadius,0);
+ drain(view);
  assert.equal(view.active.size,view.wanted.size);
+}
+
+// Drive the worker entry point with delayed, reversed and duplicate replies.
+// Transfer real geometry so the main thread also exercises packed normals.
+const originalWorker=globalThis.Worker,originalSelf=globalThis.self;
+const sent=[],replies=[];
+globalThis.self={postMessage:(data,transfer)=>replies.push(structuredClone(data,{transfer}))};
+await import('./src/worker.js');
+globalThis.Worker=class {
+ postMessage(data){
+  if(data.city)self.onmessage({data});
+  else sent.push(data);
+ }
+ terminate(){this.terminated=true}
+};
+try{
+ const v=new StreamingCity(city,new T.Scene(),view.mat,grid,'worker');
+ const worker=v.worker;
+ const respond=()=>{
+  while(sent.length)self.onmessage({data:sent.pop()});
+  for(const data of replies.splice(0)){
+   worker.onmessage({data});worker.onmessage({data});
+  }
+ };
+ v.refresh(500,5500,true,0,88);
+ assert(v.wanted.has(key(0,10))&&!v.wanted.has(key(0,0)));
+ assert(v.queue.findIndex(x=>x.id===key(0,8))<v.queue.findIndex(x=>x.id===key(0,2)));
+ v.refresh(500,5500,false,Math.PI,88);
+ assert(!v.wanted.has(key(0,10))&&v.wanted.has(key(0,0)));
+ v.refresh(500,500,true,Math.PI,88);
+ v.process(true);assert.equal(sent.length,3);
+ assert.equal(sent[0].id,key(0,0));
+ // Warp away and back before the original replies arrive.
+ v.refresh(12564,6615,true);v.process(true);
+ v.refresh(500,500,true,Math.PI,88);v.process(true);
+ assert.equal(sent.length,3);respond();
+ assert.equal(v.ready.length,0);
+ v.process();assert.equal(sent.length,3);respond();assert.equal(v.ready.length,3);
+ v.process(false,.05);assert.equal(v.active.size,1);
+ const g=v.active.get(key(0,0)).geometry;
+ assert(g.attributes.normal.normalized);
+ const reference=new T.BufferGeometry();
+ reference.setAttribute('position',g.attributes.position);reference.setIndex(g.index);
+ reference.computeVertexNormals();
+ for(let i=0;i<g.attributes.position.count;i++){
+  const p=new T.Vector3().fromBufferAttribute(g.attributes.position,i);
+  assert(g.boundingSphere.distanceToPoint(p)<.001);
+  const n=new T.Vector3().fromBufferAttribute(g.attributes.normal,i);
+  assert(n.distanceTo(new T.Vector3().fromBufferAttribute(reference.attributes.normal,i))<.0001);
+ }
+ // Verify each pending cell appears exactly once in the pipeline.
+ for(let i=0;v.busy;i++){
+  assert(i<250);
+  respond();
+  const size=v.active.size;
+  v.process();
+  assert(v.active.size-size<=2);
+  assert(v.pending.size+v.ready.length<=3);
+  assert.equal(v.queue.length+v.pending.size+v.ready.length,v.missing.size);
+ }
+ assert.equal(v.active.size,v.wanted.size);
+ assert.equal(v.visibleRadius,settings(true).end);
+ // Cached outer tiles must not consume draws until near the fade.
+ assert([...v.active.values()].some(tile=>!tile.visible));
+ for(const tile of v.active.values()){
+  const {center:c,radius:r}=tile.geometry.boundingSphere;
+  if(!tile.visible)assert(Math.hypot(c.x-v.x,c.y-v.y)-r>v.visibleRadius+cameraOffset);
+ }
+ // Follow a high-speed path with 100 ms of worker latency and a reversal.
+ for(let frame=0;frame<4800;frame++){
+  const east=frame<2400,travel=east?frame:4800-frame;
+  v.refresh(500+travel*88/60,500,false,east?Math.PI/2:-Math.PI/2,88);
+  if(frame%6===0)respond();
+  v.process();
+  assert.equal(v.visibleRadius,settings(true).end);
+  assert(v.pending.size+v.ready.length<=3);
+ }
+ v.refresh(12564,6615,true);v.process(true);
+ assert(sent.length>0);
+ worker.onerror({preventDefault(){}});
+ assert(worker.terminated&&!v.worker);
+ respond();assert.equal(v.ready.length,0);
+ drain(v);
+ assert.equal(v.scene.children.length,v.active.size);
+
+ // Even a worker that never delivers an event must release its tickets.
+ const stalled=new StreamingCity(city,new T.Scene(),view.mat,grid,'worker');
+ stalled.refresh(0,0,true);stalled.process(true);
+ stalled.process(false,100);assert(stalled.worker); // tab suspended
+ for(let i=0;i<65;i++)stalled.process(false,.1);
+ assert(!stalled.worker&&!stalled.pending.size);
+ drain(stalled);
+}finally{
+ globalThis.Worker=originalWorker;globalThis.self=originalSelf;
 }
 const tree=file('Canopy.bin');
 assert.equal(tree.length%8,0);assert.equal(tree.length/8,102043);
 console.log('Verified permanent geometry:',land,'ground polygons,',stableBuildings,'building parts,',piers,'dock runs.');
-console.log('Slope fit, wing and camera clearance, preload margin and district changes passed.');
+console.log('Slope fit, wing and camera clearance, preload, rapid warps, worker recovery and 88 m/s flight passed.');

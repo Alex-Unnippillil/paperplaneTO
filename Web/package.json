@@ -2,7 +2,7 @@
   "name":"paperplane-to",
   "private":true,
   "type":"module",
-  "scripts":{"build":"node build.mjs","test":"node test.mjs && node continuity.mjs"},
+  "scripts":{"build":"node build.mjs","test":"node test.mjs && node continuity.mjs && node weather-test.mjs"},
   "dependencies":{"three":"0.180.0","fflate":"0.8.4"},
   "devDependencies":{"esbuild":"0.28.2"}
 }

@@ -1,9 +1,16 @@
 import {permanent} from './layers.js';
 
-// Called by the tile worker and by the synchronous warm-up path. The fixed
+// Shared by the tile worker and the time-sliced fallback. The fixed
 // archive owns each long-range object outright. Local geometry never replaces
 // it and never duplicates it, including 1 km seams and changes of quality.
 export function meshData(atlas,ids,resident){
+ const it=meshSteps(atlas,ids,resident);
+ let step;
+ do step=it.next();while(!step.done);
+ return step.value;
+}
+
+export function* meshSteps(atlas,ids,resident){
  const positions=[],info=[],indices=[],shared=new Map();
  const layer=resident?0:10;
  function vert(x,y,z,type,seed=0,u=0){
@@ -11,7 +18,9 @@ export function meshData(atlas,ids,resident){
  }
  for(const id of ids){
   const tile=atlas.tiles.get(id);
+  let count=0;
   for(const f of atlas.read(id)){
+   if(!resident && (count++%96===0))yield;
    const {type,value,p,n,tri,cx,cy,roof,base}=f;
    if(!resident && permanent(type,value,tile.x,tile.y))continue;
    const a=positions.length/3;
@@ -81,6 +90,36 @@ export function meshData(atlas,ids,resident){
    }
   }
  }
- return {position:new Float32Array(positions),info:new Float32Array(info),
+ const data={position:new Float32Array(positions),info:new Float32Array(info),
   index:positions.length/3<65536?new Uint16Array(indices):new Uint32Array(indices)};
+ if(!resident)yield* finishTile(data);
+ return data;
+}
+
+// Precompute area-weighted normals and conservative culling bounds before
+// sending a tile to the renderer. Use normalized 16-bit normals on the GPU.
+function* finishTile(data){
+ const {position:p,index}=data, sums=new Float32Array(p.length);
+ for(let i=0;i<index.length;i+=3){
+  if(i%12288===0)yield;
+  const a=3*index[i],b=3*index[i+1],c=3*index[i+2];
+  const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2];
+  const x=p[c]-p[a],y=p[c+1]-p[a+1],z=p[c+2]-p[a+2];
+  const nx=v*z-w*y,ny=w*x-u*z,nz=u*y-v*x;
+  for(let j=i;j<i+3;j++){
+   const k=3*index[j];
+   sums[k]+=nx;sums[k+1]+=ny;sums[k+2]+=nz;
+  }
+ }
+ let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+ const normal=data.normal=new Int16Array(p.length);
+ for(let i=0;i<p.length;i+=3){
+  if(i%12288===0)yield;
+  const x=sums[i],y=sums[i+1],z=sums[i+2],scale=32767/(Math.sqrt(x*x+y*y+z*z)||1);
+  normal[i]=Math.round(x*scale);normal[i+1]=Math.round(y*scale);normal[i+2]=Math.round(z*scale);
+  minX=Math.min(minX,p[i]);minY=Math.min(minY,p[i+1]);minZ=Math.min(minZ,p[i+2]);
+  maxX=Math.max(maxX,p[i]);maxY=Math.max(maxY,p[i+1]);maxZ=Math.max(maxZ,p[i+2]);
+ }
+ data.bounds=p.length?[(maxX+minX)*.5,(maxY+minY)*.5,(maxZ+minZ)*.5,
+  Math.hypot(maxX-minX,maxY-minY,maxZ-minZ)*.5]:[0,0,0,0];
 }

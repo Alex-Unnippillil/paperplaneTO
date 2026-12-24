@@ -1,5 +1,6 @@
 // Run from the repository root. Requires the platform C++20 compiler and zlib headers.
 #include "../Source/PaperplaneTO/PaperGeometry.h"
+#include "../Source/PaperplaneTO/PaperWeather.h"
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -44,6 +45,60 @@ std::vector<PTO::Vec> locations(const std::string& json,const std::string& key)
     for (size_t i=0;i<n.size();i+=3) pts.push_back({n[i],n[i+1],n[i+2]});
     return pts;
 }
+void checkWeather()
+{
+    using Mode=PTO::WeatherMode;
+    PTO::Weather autoSky;
+    for (int i=0;i<1200;++i) autoSky.tick(1./60.,false);
+    assert(autoSky.cycle==0. && autoSky.air.rain==0.);
+    // Two complete loops. The wrap and each key must be continuous.
+    for (int second=1;second<=360;++second)
+    {
+        for (int i=0;i<60;++i)
+        {
+            const auto prev=autoSky.air;
+            autoSky.tick(1./60.,true);
+            assert(std::abs(autoSky.air.rain-prev.rain)<.002);
+            assert(std::abs(autoSky.air.mist-prev.mist)<.002);
+            assert(autoSky.wet>=0. && autoSky.wet<=1. && autoSky.gust()>=0. && autoSky.gust()<=1.);
+        }
+        if (second%180==50) assert(autoSky.air.mist>.84 && autoSky.air.rain<.001);
+        if (second%180==105) assert(autoSky.air.rain>.96 && autoSky.wet>.98);
+        if (second%180==0) assert(autoSky.air.mist<.001 && autoSky.air.rain<.001);
+    }
+    PTO::Weather sky;
+    for (Mode mode:{Mode::Clear,Mode::Mist,Mode::Rain,Mode::Storm})
+    {
+        const auto before=sky.air;
+        sky.next();
+        assert(sky.mode==mode && sky.air.rain==before.rain);
+        for (int i=0;i<360;++i) sky.tick(1./60.,true);
+        const auto goal=PTO::forecast(mode,0.);
+        assert(std::abs(sky.air.rain-goal.rain)<.01 && std::abs(sky.air.mist-goal.mist)<.01);
+    }
+    // The same drop stays fixed in the world when the eye moves. At high
+    // flight speeds only the apparent streak direction changes.
+    int visible=0;
+    const PTO::Vec eye{-12341.7,5493.1,157.8},delta{.07,.12,.05};
+    for (uint32_t i=0;i<1792;++i)
+    {
+        const auto a=PTO::raindrop(i,eye,{},sky);
+        if (a.opacity<.05) continue;
+        ++visible;
+        assert(a.head.len()>1.6 && a.head.len()<18. && a.opacity<.45);
+        const auto b=PTO::raindrop(i,eye+delta,{0.,88.,0.},sky);
+        assert((b.head+delta-a.head).len()<1.e-8 && b.tail.y>b.head.y && a.tail.z>a.head.z);
+        assert(std::abs(a.side.dot(a.tail-a.head))<1.e-10 && a.side.len()<.02);
+    }
+    assert(visible>300);
+    sky.next();
+    assert(sky.mode==Mode::Auto && sky.cycle==0.);
+    for (int i=0;i<300;++i) sky.tick(1./60.,false);
+    assert(sky.air.rain<.01 && sky.wet>.5);
+    for (int i=0;i<3600;++i) sky.tick(1./60.,false);
+    assert(sky.wet<.01);
+    std::cout<<"Weather loops, preset transitions and "<<visible<<" storm streaks passed.\n";
+}
 void check(const PTO::Mesh& m)
 {
     assert(m.index.size()%3==0);
@@ -54,6 +109,7 @@ void check(const PTO::Mesh& m)
 
 int main(int argc,char** argv)
 {
+    checkWeather();
     PTO::Flight f,boost,dive,bank;
     for (int i=0;i<240;++i)
     {
@@ -143,7 +199,17 @@ int main(int argc,char** argv)
         auto sites=trees.find({rec.x,rec.y});
         if (sites!=trees.end())
         {
+            const size_t first=tile.terrain.verts.size();
             PTO::addCanopy(tile.terrain,ground,sites->second);
+            size_t crowns=0;
+            for (size_t i=first;i<tile.terrain.verts.size();++i)
+            {
+                const auto& v=tile.terrain.verts[i];
+                if (v.surface!=PTO::Foliage) continue;
+                assert(v.seed>=0. && v.seed<1. && v.v>1. && std::abs(v.u)<4.4);
+                if (v.normal.z==1.) ++crowns;
+            }
+            assert(crowns==sites->second.size());
             treesAdded+=sites->second.size();
         }
         check(tile.terrain);

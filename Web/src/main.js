@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {Atlas,Glider,yawTo,distance,cameraArm,ease} from './world.js';
+import {Weather,modes,precipitation} from './weather.js';
+import {harbor} from './harbor.js';
 import {settings} from './layers.js';
 import {trees} from './trees.js';
 import {StreamingCity,horizon} from './stream.js';
@@ -30,8 +32,20 @@ async function assets(){
  });
 }
 async function texture(d,software=false,limit=8192){
- const url=URL.createObjectURL(new Blob([d],{type:'image/jpeg'}));
- const t=await new T.TextureLoader().loadAsync(url);URL.revokeObjectURL(url);
+ const blob=new Blob([d],{type:'image/jpeg'});
+ // The three source orthophotos are landscape, all at least 6400 px wide.
+ // Ask the decoder for the final width before allocating any GPU textures.
+ let t;
+ if(limit<=4096&&typeof createImageBitmap==='function'){
+  try{
+   const image=await createImageBitmap(blob,{resizeWidth:limit,resizeQuality:'high',imageOrientation:'flipY'});
+   t=new T.Texture(image);t.flipY=false;t.needsUpdate=true;
+  }catch{} // Fall through for engines without bitmap resampling.
+ }
+ if(!t){
+  const url=URL.createObjectURL(blob);
+  try{t=await new T.TextureLoader().loadAsync(url)}finally{URL.revokeObjectURL(url)}
+ }
  if(t.image.width>limit||t.image.height>limit){
   const ratio=limit/Math.max(t.image.width,t.image.height),canvas=document.createElement('canvas');
   canvas.width=Math.round(t.image.width*ratio);canvas.height=Math.round(t.image.height*ratio);
@@ -52,18 +66,22 @@ async function boot(){
  const cam=new T.PerspectiveCamera(60,innerWidth/innerHeight,.6,38000);cam.up.set(0,0,1);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
- const maxDimension=Math.min(renderer.capabilities.maxTextureSize,software||matchMedia('(pointer:coarse)').matches?4096:8192);
- const [downtown,regionMap,islands]=await Promise.all([near,region,fine].map(bytes=>texture(bytes,software,maxDimension)));
+ const maxDimension=Math.min(renderer.capabilities.maxTextureSize,software?3072:matchMedia('(pointer:coarse)').matches?4096:8192);
+ const photos=[];
+ for(const bytes of [near,region,fine])photos.push(await texture(bytes,software,maxDimension));
+ const [downtown,regionMap,islands]=photos;
  const env=environment(scene,renderer,WORLD,downtown,regionMap,islands);
  atlas.setLandmarks(landmarks(models,scene));
  const landscape=await horizon(new Atlas(stable,grid,WORLD,true),scene,env.material,pc=>status('Preparing Toronto · '+pc+'%'));
- const forest=trees(canopy,atlas,scene);
+ const climate=new Weather(),rain=precipitation(scene,env.uniforms);
+ const forest=trees(canopy,atlas,scene,env.uniforms);
+ const reflections=harbor(scene,renderer,env.uniforms);
  const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
  let arm=1,treeX=Infinity,treeY=Infinity;
  const updateRange=()=>{
   const [x,y]=pilot.pos;
   if(Math.hypot(x-treeX,y-treeY)<65)return;
-  landscape(x,y);forest(x,y,high);treeX=x;treeY=y;
+  landscape(x,y);forest(x,y,high,cam.position);treeX=x;treeY=y;
  };
  const keys=new Set();let state='ready',last=0,now=0,day=0,hud=true,counter=false,toastLeft=0,camYaw=pilot.yaw,camPitch=0,frames=0,ft=0;
  let high=!software&&matchMedia('(pointer:fine)').matches;
@@ -73,6 +91,7 @@ async function boot(){
  });
  scene.add(plane);
  function resize(){
+  reflections.invalidate();
   cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(high?1.6:1,devicePixelRatio,(high?3840:software?960:1620)/Math.max(innerWidth,innerHeight)));
   renderer.setSize(innerWidth,innerHeight,false);
@@ -81,15 +100,23 @@ async function boot(){
  function quality(){
   const cfg=settings(high);env.transition.set(cfg.end,cfg.fade);
   treeX=Infinity;updateRange();renderer.shadowMap.enabled=high;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;streets.quality=high;streets.mat.needsUpdate=true;
-  $('quality').textContent=high?'High':'Performance';resize();streets.refresh(...pilot.pos.slice(0,2),true);
+  $('quality').textContent=high?'High':'Performance';resize();streets.refresh(pilot.pos[0],pilot.pos[1],true,pilot.yaw,pilot.speed);
  }
- function lighting(){renderer.shadowMap.needsUpdate=true;day=(day+1)%3;env.setTime(day);$('weather').textContent=['Late sun','Daylight','Dusk'][day];env.material.needsUpdate=true}
+ function lighting(){
+  renderer.shadowMap.needsUpdate=true;reflections.invalidate();day=(day+1)%3;env.setTime(day);
+  $('light').textContent=['Late sun','Daylight','Dusk'][day];
+ }
+ function weather(){
+  climate.set((climate.mode+1)%modes.length,state!=='play');
+  $('conditions').textContent=modes[climate.mode];reflections.invalidate();
+  if(state==='play')flash('Weather · '+modes[climate.mode]);
+ }
  function flash(str){$('toast').textContent=str;$('toast').hidden=false;toastLeft=1.45}
  function snap(){
   arm=1;treeX=Infinity;updateRange();renderer.shadowMap.needsUpdate=true;
   camYaw=pilot.yaw;camPitch=pilot.pitch;
   for(const l of trails)l.userData.empty=true;
-  streets.refresh(pilot.pos[0],pilot.pos[1],true);streets.process(true);
+  reflections.invalidate();streets.refresh(pilot.pos[0],pilot.pos[1],true,pilot.yaw,pilot.speed);streets.process(true);
  }
  function setState(s){
   state=s;keys.clear();const play=s==='play';
@@ -115,7 +142,7 @@ async function boot(){
  function modal(help){$('guide').hidden=!help;$('legal').hidden=help;$('modal').showModal()}
  on('credits',()=>modal(false));on('help',()=>modal(true));on('close',()=>$('modal').close());
  on('go',play);on('free',()=>state==='pause'?menu():start(true));on('pause',pause);
- on('weather',lighting);on('quality',()=>{high=!high;quality()});
+ on('light',lighting);on('weather',weather);on('quality',()=>{high=!high;quality()});
  WORLD.areas.forEach((label,i)=>{let b=document.createElement('button');b.textContent=(i+1)+'   '+label;
   b.onclick=()=>{$('modal').close();start(true,i)};$('areas').appendChild(b)});
  window.addEventListener('blur',()=>{if(state==='play')pause();keys.clear()});
@@ -131,6 +158,7 @@ async function boot(){
   else if(k==='KeyH'){hud=!hud;$('hud').hidden=state!=='play'||!hud}
   else if(k==='KeyV'){counter=!counter;$('perf').hidden=!counter}
   else if(k==='KeyT')lighting();
+  else if(k==='KeyY')weather();
   else if(k==='KeyQ'){high=!high;quality()}
   else if(state!=='play'&&['Enter','Space','KeyW','ArrowUp'].includes(k))play();
   keys.add(k);
@@ -188,7 +216,8 @@ async function boot(){
   cam.up.copy(up);cam.lookAt(cam.position.clone().add(forward));cam.rotateZ(-pilot.bank*.12);
   cam.fov=ease(cam.fov,(menu?50:59)+(pilot.powered?9:0),4.5,dt);cam.updateProjectionMatrix();
   if(menu){plane.rotation.set(-.014,-.23,-.40,'ZXY');plane.position.z+=.32*Math.sin(now*1.25)}
-  env.update(cam.position,now);
+  env.update(cam.position,climate.elapsed,climate);
+  rain(climate,pilot,high,state==='play');
   trails.forEach((line,i)=>{
    line.visible=state==='play'&&plane.visible;const p=offsets[i].set(i===0?-2.57:2.57,-2.1,.36).applyMatrix4(plane.matrixWorld);
    const a=line.geometry.attributes.position;
@@ -200,14 +229,16 @@ async function boot(){
    ring.visible=!menu&&!pilot.free&&i>=pilot.index&&i<pilot.index+3;
    if(ring.visible)mat.opacity=tick.opacity=i===pilot.index?1:i===pilot.index+1?.38:.14;
   });
-  updateRange();streets.refresh(pos.x,pos.y);
-  const pending=streets.busy;streets.process();
+  updateRange();streets.refresh(pos.x,pos.y,false,pilot.yaw,pilot.speed);
+  const pending=streets.busy;streets.process(false,dt);env.transition.x=streets.visibleRadius;
   if(pending&&!streets.busy)renderer.shadowMap.needsUpdate=true;
+  reflections.draw(cam,high,climate.elapsed);
   renderer.render(scene,cam);
  }
  function frame(ms){
   if(lost){last=ms;requestAnimationFrame(frame);return}
-  const dt=Math.min(.10,Math.max(0,(ms-last)*.001));last=ms;now+=dt;
+  const dt=Math.min(.10,Math.max(0,(ms-last)*.001));last=ms;
+  if(state==='play'||state==='ready'){now+=dt;climate.step(dt,state==='play')}
   if(state==='play'){control(dt);if(state==='play')displays()}
   if((toastLeft-=dt)<=0)$('toast').hidden=true;
   frames++;if(ms-ft>600){$('perf').textContent=Math.round(frames*1000/(ms-ft))+' FPS';frames=0;ft=ms}
@@ -227,7 +258,7 @@ async function boot(){
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,cam,draw,snap,control,mode:()=>state};
+ if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,mode:()=>state};
  requestAnimationFrame(frame);
 }
 boot().catch(e=>{console.error(e);status('Could not open Paperplane TO');$('problem').textContent=e.message+' • Use a current browser with WebGL 2 enabled.'});

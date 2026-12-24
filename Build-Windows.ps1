@@ -44,7 +44,8 @@ try {
     $BakeArgs = @($Project,'-run=PaperBake','-unattended','-nop4','-NullRHI','-stdout','-FullStdOutLogOutput')
     if ($SkipBlocks) { $BakeArgs += '-SkipBlocks' }
     & $Editor @BakeArgs
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Dir 'M_PaperToronto.uasset'))) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Dir 'M_PaperToronto.uasset')) -or
+        -not (Test-Path -LiteralPath (Join-Path $Dir 'M_PaperRain.uasset'))) {
         throw 'Map asset baking failed. Check Saved\Logs.'
     }
     if (!$SkipBlocks) {
