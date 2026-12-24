@@ -24,7 +24,7 @@ $Automation = Join-Path $EngineDirectory 'Engine\Build\BatchFiles\RunUAT.bat'
 foreach ($Path in @($Project, $BuildTool, $Editor, $Automation)) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing $Path. Use -EngineDirectory with the installed UE 5.9 directory." }
 }
-foreach ($File in 'Toronto.0.bin','Toronto.1.bin','Toronto.2.bin','Terrain.bin','Route.json','Landmarks.bin','Toronto.jpg','City.jpg') {
+foreach ($File in 'Toronto.0.bin','Toronto.1.bin','Toronto.2.bin','Terrain.bin','Route.json','Landmarks.bin','Toronto.jpg','City.jpg','Islands.jpg','Canopy.bin','Toronto.json') {
     $DataFile = Join-Path $PSScriptRoot ('Content\City\' + $File)
     if (-not (Test-Path -LiteralPath $DataFile -PathType Leaf)) { throw "Missing $DataFile. Use the complete repository checkout." }
     if ((Get-Item -LiteralPath $DataFile).Length -lt 150) { throw "Short or placeholder data file $DataFile." }
@@ -47,7 +47,12 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Dir 'M_PaperToronto.uasset'))) {
         throw 'Map asset baking failed. Check Saved\Logs.'
     }
-    if (!$SkipBlocks -and !(Get-ChildItem -Path $Dir -Filter 'Blocks_*.uasset')) { throw 'No Nanite tiles generated.' }
+    if (!$SkipBlocks) {
+        $Expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Content\City\Toronto.json') -Raw | ConvertFrom-Json).tiles
+        $Baked = @(Get-ChildItem -LiteralPath $Dir -Filter 'City_*.uasset' -File).Count
+        if ($Expected -lt 1 -or $Baked -ne $Expected) { throw "Incomplete city bake. Expected $Expected batches, found $Baked." }
+        Write-Output "Verified $Baked baked city cells."
+    }
     if ($BakeOnly) { return }
     & $Automation BuildCookRun "-project=$Project" -noP4 -platform=Win64 "-clientconfig=$Configuration" -build -cook -stage -pak -iostore -archive "-archivedirectory=$Archive" -prereqs -utf8output -unattended
     if ($LASTEXITCODE -ne 0) { throw "Packaging failed ($LASTEXITCODE)." }
@@ -56,6 +61,7 @@ try {
     if ($SmokeTest) {
         $RunId = [guid]::NewGuid().ToString("N")
         $RunArgs = @('-PaperSmoke',"-PaperSmokeId=$RunId",'-windowed','-ResX=1280','-ResY=720','-unattended','-nosound','-NoSplash')
+        if (!$SkipBlocks) { $RunArgs += '-PaperRequireBake' }
         if ($Headless) { $RunArgs += '-NullRHI' }
         $Run = Start-Process -FilePath $Executable -ArgumentList $RunArgs -PassThru
         if (!$Run.WaitForExit(240000)) {

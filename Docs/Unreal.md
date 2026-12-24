@@ -45,12 +45,31 @@ The circuit starts over the harbour, pointing toward the first orange hoop. Fly 
 
 The number keys select Harbourfront, Toronto Islands, Yorkville, High Park, Scarborough Bluffs, North York, Humber Bay, Rosedale and Scarborough Centre in order. These locations and the gate coordinates are editable in Content/City/Route.json.
 
-## How it works
+## Rendering and flight stability
 
-- The local world is measured in metres east and north of the CN Tower reference and metres above lake level. UE X points north, Y east and Z up. The renderer converts metres to centimetres. The glider is an oversized, controllable paper aircraft with an arcade lift model. It uses short simulation steps, banking, a climb penalty, downhill speed recovery and a rechargeable boost.
-- The editor commandlet creates a two-sided material with aerial imagery, procedural glazing, animated water normals and emissive route markers. The central nine 1 km grid positions are candidates for [Nanite](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) building batches. Empty cells are skipped. The `-SkipBlocks` switch keeps the generated material and uses procedural geometry everywhere to isolate static mesh bake problems.
-- The runtime reads the compressed city archive, with up to three background tile jobs and at most one completed tile upload per tick. Tiles enter within 3.9 km and leave beyond 4.3 km. Nearby data loads before movement resumes. Flight uses its own footprint and elevation collision checks. A 16 × 16 lookup grid per tile keeps these checks local. The CN Tower and stadium use simplified collision volumes. Glass, lit windows, roof finishes, road widths and props are illustrative. Aerial imagery can contain baked shadows or roof displacement.
-- The configuration requests DirectX 12, SM6, TSR, Virtual Shadow Maps, Lumen GI and reflections, hardware ray tracing where supported, and a 67% internal resolution baseline. Individual procedural meshes and Nanite batches have different ray tracing and distance field support. The quality and cost of these settings need measurement on the target GPU.
+**Rebake after upgrading.** Run the Windows build script once before inspecting this revision in the editor. It regenerates the material and every city tile. The previous nine-cell building bake is incompatible. The script compares the number of generated city packages with the tile count in `Content/City/Toronto.json`. It stops before cooking on a mismatch. The expanded bake takes more disk space and build time.
+
+### Geometry and streaming
+
+The local world uses metres east and north of the CN Tower reference and metres above lake level. UE X points north, Y east and Z up. One metre maps to 100 Unreal units.
+
+- Each 1 km cell has one [Nanite mesh](https://dev.epicgames.com/documentation/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) containing structures, land, shoreline, transport surfaces and sampled tree crowns. The 731 source cells are baked on Windows. Geometry uses a common 0.5 cm quantization grid, kilometre-aligned origins and full-precision source UVs. The mesh requests a 32 KB minimum residency target. Nanite controls cluster detail once a cell loads.
+- On launch and district changes, the game prioritizes nearby cells and fades in after geometry within 3.5 km and local collision data are available. Distant requests continue during flight. The renderer schedules up to eight asynchronous requests and registers at most three completed batches per tick. It requests geometry within 7.9 km of the glider or a point up to 1.25 km ahead. Loaded meshes remain until their centres are more than 9.7 km away. This overlap limits repeated unloading during turns. A permanent coarse terrain layer covers the horizon.
+- The CPU loads a smaller set of building footprints for collision checks. On baked builds it skips generating duplicate render buffers. Each tile has a 16 × 16 spatial lookup grid. The glider tests its nose, keel, centre and wingtips at short intervals. The camera checks the interpolated path after damping and pulls in when blocked. The glider hides at very close camera distances.
+- Walls extend one metre below the lowest sampled corner. Shoreline skirts close exposed edges below lake level. The docks have raised timber decks and sides. Trees are decorative approximations of mapped canopy, without individual collision volumes. The CN Tower and stadium use simplified collision volumes. Thin obstacles, steep slopes, irregular rooftops and camera transitions still warrant inspection.
+- For troubleshooting, `-SkipBlocks` builds the material alone and uses the procedural renderer at shorter range. This omits the baked canopy and Nanite. Use the full bake for visual evaluation.
+
+### Lighting and imagery
+
+The project requests DX12, SM6, TSR at a 67% internal resolution baseline, Virtual Shadow Maps, Lumen GI and hardware ray tracing where supported. The camera requests [Lumen](https://dev.epicgames.com/documentation/unreal-engine/lumen-global-illumination-and-reflections-in-unreal-engine) hit lighting for reflections with a 650 m scene view distance and 460 m maximum trace distance. The material blends regional, downtown and Islands imagery with 95 m of overlap at the edges of the detailed panel. The airport surface preserves photographed runway markings. Smooth distance filtering reduces shimmer from window frames, road paint and small waves. The building facades are procedural. The photography can contain shadows and displaced roofs.
+
+Compare the normal launch with a lighter lighting profile on the same flight path.
+
+```powershell
+.\Releases\Windows\PaperplaneTO.exe -PaperPerformance
+```
+
+This profile uses Lumen Surface Cache lighting, 350 m scene view distance, 240 m trace distance and lower reflection quality. The values are requests. Scalability, hardware and ray tracing culling affect actual coverage. The game does not require frame generation.
 
 ## Tests
 
@@ -61,7 +80,7 @@ g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror Tests/NativeFlight.cpp -lz -
 /tmp/pto-test
 ```
 
-The test decodes every city tile, checks mesh indices and finite values, confirms that all launch positions are clear and steers the flight model around the course using simulated inputs. This is a logic and data test. It does not boot the editor or draw frames.
+The test builds every mesh input and compares it to the collision-only decode. It checks camera retraction, wing contacts, canopy grouping, shoreline closure panels, dock heights, roof clearances and runway UVs. It also tests all launch points and steers the flight model around the circuit. This is a logic and data test. It does not boot the editor or draw frames.
 
 The Windows script's `-SmokeTest` starts the packaged game. It requires a new per-run receipt after two seconds of simulated flight, at least two active tiles, no crash and more than 55 metres of movement. Use `-Headless` with `-SmokeTest` only for a CPU-only startup check. That option disables rendering. A successful launch still requires visual inspection of the skyline, water, terrain seams, gate visibility and camera.
 
@@ -77,6 +96,6 @@ stat unitgraph
 stat gpu
 ```
 
-Check a cold launch, the harbour approach, downtown turns and district jumps. A 60 fps frame has 16.67 ms. Inspect long frames with [Unreal Insights](https://dev.epicgames.com/documentation/en-us/unreal-engine/trace-quick-start-guide-in-unreal-engine). Verification on an RTX 5080 remains outstanding.
+Check a cold launch, the harbour approach, downtown turns and district jumps. Press **2** to start over the Islands. Circle Billy Bishop Airport at 300 m, descend along the shoreline, then bank past the marina. Look for water crossing the airfield, disappearing docks, suspended walls and tile seams. Hold boost toward downtown and repeat the turn near a building corner. Use the editor’s Nanite visualization and Lumen Scene view to inspect coverage. A 60 fps frame has 16.67 ms. Inspect long frames with [Unreal Insights](https://dev.epicgames.com/documentation/en-us/unreal-engine/trace-quick-start-guide-in-unreal-engine). Verification on an RTX 5080 remains outstanding.
 
 Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/). See [the project notice](../NOTICE.md) for the source details.

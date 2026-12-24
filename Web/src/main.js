@@ -1,6 +1,9 @@
 import * as T from 'three';
-import {Atlas,Glider,yawTo,distance,clamp,ease} from './world.js';
-import {StreamingCity,environment,horizon,landmarks,airplane,course} from './visuals.js';
+import {Atlas,Glider,yawTo,distance,cameraArm,ease} from './world.js';
+import {settings} from './layers.js';
+import {trees} from './trees.js';
+import {StreamingCity,horizon} from './stream.js';
+import {environment,landmarks,airplane,course} from './visuals.js';
 
 const $=id=>document.getElementById(id), V=T.Vector3;
 const on=(id,fn)=>$(id).addEventListener('click',fn);
@@ -11,7 +14,7 @@ function decode(raw){
  const s=atob(raw),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a;
 }
 async function assets(){
- if(PACK)return PACK.map(decode);
+ if(PACK)return PACK.map((bytes,i)=>{const data=decode(bytes);PACK[i]=null;return data});
  if(location.protocol!=='file:')return Promise.all(FILES.map(async f=>{
   const r=await fetch('Content/City/'+f);if(!r.ok)throw Error('Could not load '+f);return new Uint8Array(await r.arrayBuffer())
  }));
@@ -26,13 +29,19 @@ async function assets(){
   };
  });
 }
-async function texture(d,software=false){
+async function texture(d,software=false,limit=8192){
  const url=URL.createObjectURL(new Blob([d],{type:'image/jpeg'}));
  const t=await new T.TextureLoader().loadAsync(url);URL.revokeObjectURL(url);
- t.colorSpace=T.SRGBColorSpace;t.anisotropy=software?1:4;return t;
+ if(t.image.width>limit||t.image.height>limit){
+  const ratio=limit/Math.max(t.image.width,t.image.height),canvas=document.createElement('canvas');
+  canvas.width=Math.round(t.image.width*ratio);canvas.height=Math.round(t.image.height*ratio);
+  const ctx=canvas.getContext('2d');ctx.imageSmoothingQuality='high';
+  ctx.drawImage(t.image,0,0,canvas.width,canvas.height);t.image=canvas;
+ }
+ t.colorSpace=T.SRGBColorSpace;t.anisotropy=software?2:8;return t;
 }
 async function boot(){
- const [first,second,third,grid,near,region,models]=await assets();
+ const [first,second,third,grid,near,region,models,fine,stable,canopy]=await assets();
  const data=new Uint8Array(first.length+second.length+third.length);
  data.set(first);data.set(second,first.length);data.set(third,first.length+second.length);
  status('Building the waterfront');await waitFrame();
@@ -43,11 +52,19 @@ async function boot(){
  const cam=new T.PerspectiveCamera(60,innerWidth/innerHeight,.6,38000);cam.up.set(0,0,1);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.10;
- const [downtown,regionMap]=await Promise.all([texture(near,software),texture(region,software)]);
- const env=environment(scene,renderer,WORLD,downtown,regionMap);
+ const maxDimension=Math.min(renderer.capabilities.maxTextureSize,software||matchMedia('(pointer:coarse)').matches?4096:8192);
+ const [downtown,regionMap,islands]=await Promise.all([near,region,fine].map(bytes=>texture(bytes,software,maxDimension)));
+ const env=environment(scene,renderer,WORLD,downtown,regionMap,islands);
  atlas.setLandmarks(landmarks(models,scene));
- const horizonQuality=horizon(atlas,scene,env.material,SKYLINE);
- const streets=new StreamingCity(atlas,scene,env.material),plane=airplane(),rings=course(WORLD,scene);
+ const landscape=await horizon(new Atlas(stable,grid,WORLD,true),scene,env.material,pc=>status('Preparing Toronto · '+pc+'%'));
+ const forest=trees(canopy,atlas,scene);
+ const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
+ let arm=1,treeX=Infinity,treeY=Infinity;
+ const updateRange=()=>{
+  const [x,y]=pilot.pos;
+  if(Math.hypot(x-treeX,y-treeY)<65)return;
+  landscape(x,y);forest(x,y,high);treeX=x;treeY=y;
+ };
  const keys=new Set();let state='ready',last=0,now=0,day=0,hud=true,counter=false,toastLeft=0,camYaw=pilot.yaw,camPitch=0,frames=0,ft=0;
  let high=!software&&matchMedia('(pointer:fine)').matches;
  const mobile=matchMedia('(pointer:coarse)').matches;
@@ -57,17 +74,19 @@ async function boot(){
  scene.add(plane);
  function resize(){
   cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(high?1.6:1,devicePixelRatio,(high?2400:software?900:1380)/Math.max(innerWidth,innerHeight)));
+  renderer.setPixelRatio(Math.min(high?1.6:1,devicePixelRatio,(high?3840:software?960:1620)/Math.max(innerWidth,innerHeight)));
   renderer.setSize(innerWidth,innerHeight,false);
  }
  addEventListener('resize',resize);resize();
  function quality(){
-  horizonQuality(high);renderer.shadowMap.enabled=high;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;streets.quality=high;streets.mat.needsUpdate=true;
+  const cfg=settings(high);env.transition.set(cfg.end,cfg.fade);
+  treeX=Infinity;updateRange();renderer.shadowMap.enabled=high;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;streets.quality=high;streets.mat.needsUpdate=true;
   $('quality').textContent=high?'High':'Performance';resize();streets.refresh(...pilot.pos.slice(0,2),true);
  }
  function lighting(){renderer.shadowMap.needsUpdate=true;day=(day+1)%3;env.setTime(day);$('weather').textContent=['Late sun','Daylight','Dusk'][day];env.material.needsUpdate=true}
  function flash(str){$('toast').textContent=str;$('toast').hidden=false;toastLeft=1.45}
  function snap(){
+  arm=1;treeX=Infinity;updateRange();renderer.shadowMap.needsUpdate=true;
   camYaw=pilot.yaw;camPitch=pilot.pitch;
   for(const l of trails)l.userData.empty=true;
   streets.refresh(pilot.pos[0],pilot.pos[1],true);streets.process(true);
@@ -160,12 +179,18 @@ async function boot(){
   const dist=menu?13.6:11.6+pilot.speed*.032;
   cam.position.copy(pos).addScaledVector(forward,-dist).addScaledVector(up,menu?1.7:2.06);
   if(menu)cam.position.addScaledVector(right,-4.1);
+  else{
+   arm=cameraArm(atlas,pilot.pos,cam.position.toArray(),right.toArray(),arm,dt);
+   cam.position.lerp(pos,1-arm);
+   plane.visible=arm*dist>3.6;
+  }
+  cam.near=arm>.54?.9:.18;
   cam.up.copy(up);cam.lookAt(cam.position.clone().add(forward));cam.rotateZ(-pilot.bank*.12);
   cam.fov=ease(cam.fov,(menu?50:59)+(pilot.powered?9:0),4.5,dt);cam.updateProjectionMatrix();
   if(menu){plane.rotation.set(-.014,-.23,-.40,'ZXY');plane.position.z+=.32*Math.sin(now*1.25)}
   env.update(cam.position,now);
   trails.forEach((line,i)=>{
-   line.visible=state==='play';const p=offsets[i].set(i===0?-2.57:2.57,-2.1,.36).applyMatrix4(plane.matrixWorld);
+   line.visible=state==='play'&&plane.visible;const p=offsets[i].set(i===0?-2.57:2.57,-2.1,.36).applyMatrix4(plane.matrixWorld);
    const a=line.geometry.attributes.position;
    if(line.userData.empty){for(let k=0;k<a.count;k++)a.setXYZ(k,p.x,p.y,p.z);line.userData.empty=false}
    a.array.copyWithin(3,0);a.setXYZ(0,p.x,p.y,p.z);a.needsUpdate=true;
@@ -175,23 +200,34 @@ async function boot(){
    ring.visible=!menu&&!pilot.free&&i>=pilot.index&&i<pilot.index+3;
    if(ring.visible)mat.opacity=tick.opacity=i===pilot.index?1:i===pilot.index+1?.38:.14;
   });
-  streets.refresh(pos.x,pos.y);const pending=streets.queue.length;streets.process();if(pending&&!streets.queue.length)renderer.shadowMap.needsUpdate=true;renderer.render(scene,cam);
+  updateRange();streets.refresh(pos.x,pos.y);
+  const pending=streets.busy;streets.process();
+  if(pending&&!streets.busy)renderer.shadowMap.needsUpdate=true;
+  renderer.render(scene,cam);
  }
  function frame(ms){
+  if(lost){last=ms;requestAnimationFrame(frame);return}
   const dt=Math.min(.10,Math.max(0,(ms-last)*.001));last=ms;now+=dt;
   if(state==='play'){control(dt);if(state==='play')displays()}
   if((toastLeft-=dt)<=0)$('toast').hidden=true;
   frames++;if(ms-ft>600){$('perf').textContent=Math.round(frames*1000/(ms-ft))+' FPS';frames=0;ft=ms}
-  if(state==='play'||(state==='ready'&&!software)||streets.queue.length||renderOnce){draw(dt);renderOnce=false}
+  if(state==='play'||(state==='ready'&&!software)||streets.busy||renderOnce){draw(dt);renderOnce=false}
   requestAnimationFrame(frame);
  }
- let renderOnce=true;
+ let renderOnce=true,lost=false;
+ renderer.domElement.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();lost=true;if(state==='play')pause();
+  status('Graphics interrupted · restoring Toronto');$('loader').hidden=false;
+ });
+ renderer.domElement.addEventListener('webglcontextrestored',()=>{
+  lost=false;$('loader').hidden=true;quality();renderOnce=true;
+ });
  quality();menu();draw(0);$('loader').hidden=true;last=performance.now();
  $('perf').hidden=true;
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,draw,control,mode:()=>state};
+ if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,cam,draw,snap,control,mode:()=>state};
  requestAnimationFrame(frame);
 }
 boot().catch(e=>{console.error(e);status('Could not open Paperplane TO');$('problem').textContent=e.message+' • Use a current browser with WebGL 2 enabled.'});

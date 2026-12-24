@@ -4,6 +4,7 @@ Run from project root: python Tools/pack_city.py --inputs work
 import struct, math, json, zlib, argparse, collections, time, pathlib, sys
 import numpy as np
 from mapbox_earcut import triangulate_int32
+from ground.shore import offshore_structure
 from pathlib import Path
 types={'building':1,'land':2,'water':3,'park':4,'road':5,'motorway':6,'rail':7,'runway':8}
 ap=argparse.ArgumentParser()
@@ -15,9 +16,12 @@ route=json.load(open('Content/City/Route.json'))
 tiles=collections.defaultdict(bytearray);ns=collections.Counter();tot=collections.Counter()
 stats=collections.Counter()
 endpoints={}
+seen_buildings=set()
 def write(kind,value,ring):
     # Rounding precedes tessellation so GPU coordinates and physics agree.
     tp=types[kind]
+    if tp==1 and offshore_structure(value,ring):
+        stats['offshore_filtered']+=1;return
     xy=[]
     for x,y in ring:
         p=(round(x*10),round(y*10))
@@ -52,6 +56,13 @@ def write(kind,value,ring):
         if not tri:stats['degenerate']+=1;return
     q=round(float(value or 0)*10)
     data=struct.pack('<BHHH'+str(n*2)+'h'+str(len(tri))+'H',tp,max(0,min(65535,q)),n,len(tri)//3,*(v for p in pts for v in p),*tri)
+    if tp==1:
+        # Suppress coincident faces, including rings whose first point changed.
+        start=min(range(n), key=pts.__getitem__)
+        key=(ix,iy,q,struct.pack('<'+str(2*n)+'h',*(u for p in pts[start:]+pts[:start] for u in p)))
+        if key in seen_buildings:
+            stats['duplicate_buildings']+=1;return
+        seen_buildings.add(key)
     tiles[ix,iy].extend(data);ns[ix,iy]+=1;tot[kind]+=1
     stats['plan_vertices']+=n;stats['roof_and_surface_triangles']+=len(tri)//3
 for k,fn in enumerate(['buildings-sample' if args.sample else 'buildings','ground']):

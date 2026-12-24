@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {key} from './world.js';
+
 const V=T.Vector3;
 const noise=`
 float rnd(vec2 p){
@@ -19,6 +19,9 @@ uniform vec3 hazeCol;
 uniform float night;
 uniform sampler2D aerial;
 uniform sampler2D regional;
+uniform sampler2D detailed;
+uniform vec4 photoBounds;
+uniform vec2 transition;
 uniform vec4 dtBounds;
 uniform vec4 areaBounds;
 `+pt+noise+`
@@ -26,13 +29,24 @@ vec3 ortho(vec2 xy) {
   vec2 local=(xy-dtBounds.xy)/(dtBounds.zw-dtBounds.xy);
   vec2 region=(xy-areaBounds.xy)/(areaBounds.zw-areaBounds.xy);
   float d=min(min(local.x,local.y),min(1.-local.x,1.-local.y));
-  return mix(texture2D(regional,region).rgb,texture2D(aerial,local).rgb,smoothstep(0.,.023,d));
+  vec2 fine=(xy-photoBounds.xy)/(photoBounds.zw-photoBounds.xy);
+  float margin=min(min(fine.x,fine.y),min(1.-fine.x,1.-fine.y));
+  vec3 base=mix(texture2D(regional,region).rgb,texture2D(aerial,local).rgb,smoothstep(0.,.052,d));
+  return mix(base,texture2D(detailed,fine).rgb,smoothstep(.002,.049,margin));
 }
 `;
 const frag=`
 vec3 veye=normalize(cameraPosition-vWorld);
 float dRange=length(vWorld-cameraPosition);
 float K=kind.x;float seed=kind.y;
+if(K>10.){
+  K-=10.;
+  // Interleaved noise in pixel coordinates avoids sorting transparent
+  // windows and retains full depth precision through the transition band.
+  float weight=smoothstep(transition.x-transition.y,transition.x,distance(vWorld.xy,cameraPosition.xy));
+  float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  if(noise<weight)discard;
+}
 if(K<1.5){
   // Local easting and height facade grid, with analytic window edge filtering.
   vec2 facade=vec2(kind.z,vWorld.z);
@@ -47,7 +61,7 @@ if(K<1.5){
   pane=mix(tower?.77:.34,pane,fade);
   vec3 rn=normalize(cross(dFdx(vWorld),dFdy(vWorld)));
   vec3 reflected=reflect(-veye,rn);
-  float fres=pow(1.-abs(dot(veye,rn)),3.);
+  float fres=pow(max(0.,1.-abs(dot(veye,rn))),3.);
   float env=fb(vec2(atan(reflected.y,reflected.x)*8.,seed*9.));
   float silhouette=smoothstep(.1,.22,reflected.z+.29*env);
   float spandrel=smoothstep(.18,.25,cell.y);
@@ -55,19 +69,25 @@ if(K<1.5){
   vec3 tint=mix(vec3(.115,.25,.37),vec3(.05,.105,.15),seed);
   vec3 mirror=mix(tint,hazeCol,.08+fres*.33+env*.17)*(.63+lit*.51*fade);
   mirror=mix(mirror*.52,mirror*1.3+skyCol*.085,silhouette);
-  if(tower)mirror*=mix(1.,.62+.38*spandrel,fade);
-  mirror+=vec3(1.,.67,.35)*sunSpec*.95;
+  if(tower){
+   mirror*=mix(1.,.62+.38*spandrel,fade);
+   mirror*=mix(vec3(.72,.9,1.05),vec3(1.05,.94,.88),smoothstep(.75,1.,seed));
+  }
+  float blinds=step(.81,lit)*step(.52,cell.y)*fade;
+  mirror=mix(mirror,vec3(.34,.32,.265),.29*blinds);
+  mirror+=vec3(1.,.77,.54)*sunSpec*1.35;
   vec3 frames=mix(vec3(.29,.22,.18),vec3(.65,.58,.48),seed*1.7);
   if(tower) frames=mix(vec3(.084,.123,.155),vec3(.48,.50,.49),smoothstep(.52,.85,seed));
   vec3 lightWindow=vec3(1.,.63,.25)*step(.79,lit)*night*fade;
   diffuseColor.rgb=mix(frames,mirror+lightWindow,pane);
   diffuseColor.rgb*=mix(.47,1.,smoothstep(0.,30.,vWorld.z));
 } else if(K<2.5){
-  diffuseColor.rgb=mix(vec3(.165,.163,.152),ortho(vWorld.xy),.5)*(.86+seed*.26);
+  diffuseColor.rgb=mix(vec3(.145,.151,.16),ortho(vWorld.xy),.69)*(.86+seed*.26);
 } else if(K<3.5){
-  if(kind.y>.5 && distance(cameraPosition.xy,vWorld.xy)<2200.)discard;
+
   vec3 ground=ortho(vWorld.xy);
-  diffuseColor.rgb=ground*vec3(.93,1.00,.97)+vec3(.018,.023,.018);
+  float micro=(fb(vWorld.xy*1.2)-.5)*(1.-smoothstep(65.,410.,dRange));
+  diffuseColor.rgb=ground*vec3(.99,1.05,1.01)*(1.+.16*micro)+vec3(.009,.012,.01);
 } else if(K<4.5){
   diffuseColor.rgb=mix(ortho(vWorld.xy),vec3(.075,.177,.056),.4);
 } else if(K<5.5){
@@ -76,17 +96,17 @@ if(K<1.5){
   diffuseColor.rgb=mix(ortho(vWorld.xy),vec3(.088,.094,.102),.42);
   if(seed>.5)diffuseColor.rgb*=1.26;
 } else {
-  diffuseColor.rgb=kind.yzz;
+  diffuseColor.rgb=K<7.5?vec3(.37,.287,.19):vec3(.133,.113,.087);
 }
 `;
-export function environment(scene,render,route,tile,city){
+export function environment(scene,render,route,tile,city,islands){
  const sun=new T.DirectionalLight(0xffe0bc,2.22),fill=new T.HemisphereLight(0xc7e6ff,0xffd8be,1.31);
  sun.castShadow=true;sun.shadow.mapSize.setScalar(2048);
  Object.assign(sun.shadow.camera,{near:10,far:4800,left:-1350,right:1350,top:1350,bottom:-1350});sun.shadow.camera.updateProjectionMatrix();
- sun.shadow.normalBias=.65;sun.shadow.bias=-.00008;
+ sun.shadow.normalBias=.79;sun.shadow.bias=-.00014;
  fill.position.set(0,0,1);scene.add(sun,sun.target,fill);
  const uniforms={lightDir:{value:new V()},skyCol:{value:new T.Color()},hazeCol:{value:new T.Color()},night:{value:0},clock:{value:0},
-  aerial:{value:tile},regional:{value:city},dtBounds:{value:new T.Vector4(...route.ortho)}, areaBounds:{value:new T.Vector4(...route.regional)}};
+  transition:{value:new T.Vector2(3350,850)},detailed:{value:islands},photoBounds:{value:new T.Vector4(...route.detail)},aerial:{value:tile},regional:{value:city},dtBounds:{value:new T.Vector4(...route.ortho)}, areaBounds:{value:new T.Vector4(...route.regional)}};
  const material=new T.MeshLambertMaterial({side:T.DoubleSide});
  material.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,uniforms);
@@ -109,26 +129,34 @@ export function environment(scene,render,route,tile,city){
   #include <colorspace_fragment>
   }`}));
  sky.renderOrder=-50;scene.add(sky);
- const lake=new T.Mesh(new T.PlaneGeometry(90000,90000),new T.ShaderMaterial({uniforms,
+ const lake=new T.Mesh(new T.PlaneGeometry(140000,140000),new T.ShaderMaterial({uniforms,depthWrite:false,
   vertexShader:`varying vec3 vPos;void main(){vPos=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.);}`,
   fragmentShader:`varying vec3 vPos;uniform float clock;uniform vec3 lightDir;uniform vec3 skyCol;uniform vec3 hazeCol;uniform float night;`+noise+`
   void main(){vec3 eye=normalize(cameraPosition-vPos);float dist=length(cameraPosition-vPos);
     vec2 q=vPos.xy*vec2(.055,.145);float t=clock*.21;float a=fb(q+vec2(t,.1*t))+.5*fb(q*2.4-t);
-    vec3 norm=normalize(vec3((a-.7)*.085,(fb(q*.77+t)-.49)*.26,1.));
+    float fine=1.-smoothstep(280.,1830.,dist);
+    float ripple=(fb(q*5.2+vec2(-t,1.14*t))-.5)*(1.-smoothstep(.18,1.4,length(fwidth(q*5.2))));
+    float swell=fb(q*.31+t*.2);
+    float wind=sin(q.x*.77+q.y*.36+t+5.*swell)*.022;
+    float atten=1.-smoothstep(990.,6900.,dist);
+    vec3 norm=normalize(vec3((a-.7)*.065+ripple*.105*fine+wind,(fb(q*.77+t)-.49)*.13+ripple*.19*fine,1.));
+    norm=normalize(mix(vec3(0.,0.,1.),norm,.15+.85*atten));
     vec3 r=reflect(-eye,norm);float s=max(dot(lightDir,r),0.);
     float f=pow(1.-max(dot(eye,norm),0.),4.);
-    vec3 water=mix(vec3(.014,.088,.133)*(.91+a*.22)*(1.-night*.68),hazeCol,.67*f);
+    vec3 water=mix(vec3(.008,.063,.093)*(.84+swell*.2+a*.10)*(1.-night*.68),mix(skyCol,hazeCol,.69),.56*f);
     water+=vec3(1.,.67,.33)*(pow(s,185.)*.8+pow(s,700.)*2.4)*(1.-night);
     water=mix(water,hazeCol,smoothstep(1900.,11500.,dist));
     gl_FragColor=vec4(water,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`}));
- lake.position.z=-.4;scene.add(lake);
+ // The lake is a background pass. It can never win a depth comparison
+ // against near-water land, quays and airfield strips at glancing angles.
+ lake.position.z=-.4;lake.renderOrder=-40;scene.add(lake);
  function setTime(i){
   last.set(1e6,1e6,0);
   const [haze,blue,dir,tint,intens,env]=[
-   [0xffdfc6,0x216fc6,[-.68,.74,.43],0xffd1a1,2.82,1.61],
+   [0xffdfc6,0x216fc6,[-.68,.74,.43],0xffd1a1,3.02,1.54],
    [0xc8e1f3,0x2767ad,[.55,-.48,.86],0xfff1d5,2.51,1.68],
    [0x956780,0x17274b,[-.8,.35,.19],0xfa9564,.76,.65]
   ][i];
@@ -141,10 +169,19 @@ export function environment(scene,render,route,tile,city){
  function update(p,t){
   uniforms.clock.value=t;sky.position.copy(p);
   if(p.distanceTo(last)>220){
-   render.shadowMap.needsUpdate=true;last.copy(p);sun.target.position.set(p.x,p.y,130);sun.position.copy(sun.target.position).addScaledVector(uniforms.lightDir.value,2350);
+   // Snap the light-space origin to whole texels so the cached shadow
+   // does not shimmer as the orthographic frustum follows the plane.
+   render.shadowMap.needsUpdate=true;last.copy(p);
+   const dir=uniforms.lightDir.value,axis=new V(0,0,1).cross(dir).normalize(),up=dir.clone().cross(axis);
+   const size=2700/sun.shadow.mapSize.x,centre=new V(p.x,p.y,130);
+   for(const basis of [axis,up]){
+    const d=centre.dot(basis);centre.addScaledVector(basis,Math.round(d/size)*size-d);
+   }
+   sun.shadow.camera.up.set(0,0,1);
+   sun.target.position.copy(centre);sun.position.copy(centre).addScaledVector(dir,2350);
   }
  }
- return {material,setTime,update};
+ return {material,setTime,update,transition:uniforms.transition.value};
 }
 export function landmarks(bytes,scene){
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),n=v.getUint32(0,true),pos=new Float32Array(n*9),col=new Float32Array(n*9);
@@ -155,116 +192,13 @@ export function landmarks(bytes,scene){
  const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.64}));
  mesh.receiveShadow=mesh.castShadow=true;scene.add(mesh);return pos;
 }
-function makeTile(atlas,id,mat,far){
- const positions=[],info=[],indices=[];
- function vert(x,y,z,type,seed=0,u=0){
-   positions.push(x,y,z);info.push(type,seed,u);
- }
- for(const f of atlas.read(id)){
-  const {type,value,p,n,tri,cx,cy,roof}=f;
-  let a=positions.length/3;
-  if(type===1){
-   if(far&&value<21)continue;
-   const hash=Math.abs(Math.sin(cx*.034+cy*.045)*7919)%1;
-   const seed=value>46?.53+hash*.47:hash*.5;
-   for(let i=0;i<n;i++)vert(p[2*i],p[2*i+1],roof,2,seed);
-   for(let i=0;i<tri.length;i++)indices.push(a+tri[i]);
-   for(let j=0;j<n;j++){
-    const x=p[j*2],y=p[j*2+1],x2=p[(j*2+2)%p.length],y2=p[(j*2+3)%p.length];
-    const len=Math.hypot(x2-x,y2-y);if(len<.12)continue;
-    const k=positions.length/3,base=roof-value-4;
-    vert(x,y,base,1,seed,0);vert(x2,y2,base,1,seed,len);vert(x2,y2,roof,1,seed,len);vert(x,y,roof,1,seed,0);
-    indices.push(k,k+1,k+2,k,k+2,k+3);
-   }
-  }else if(type<=4){
-   if(far&&type!==2)continue;
-   for(let j=0;j<p.length;j+=2){
-    const x=p[j],y=p[j+1],z=atlas.alt(x,y);
-    vert(x,y,z+(type===2?.0:type===4?.10:.28),type===2?3:type===4?4:5);
-   }
-   for(const k of tri)indices.push(a+k);
-  }else if(!far&&type!==7){
-   // Minor roads and tracks are already visible in the orthophoto.
-   if(type===5&&value<8)continue;
-   for(let j=2;j<p.length;j+=2){
-    const x=p[j-2],y=p[j-1],x1=p[j],y1=p[j+1],dx=x1-x,dy=y1-y,l=Math.hypot(dx,dy);
-    if(l<.1)continue;
-    const u=dy/l*value*.5,v=-dx/l*value*.5,k=positions.length/3;
-    for(const [e,r] of [[x+u,y+v],[x1+u,y1+v],[x1-u,y1-v],[x-u,y-v]])vert(e,r,atlas.alt(e,r)+.32,6,type===6?1:0);
-    indices.push(k,k+1,k+2,k,k+2,k+3);
-   }
-  }
- }
- const g=new T.BufferGeometry();
- g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
- g.setAttribute('info',new T.Float32BufferAttribute(info,3));g.setIndex(indices);g.computeVertexNormals();
- const mesh=new T.Mesh(g,mat);mesh.receiveShadow=true;mesh.castShadow=!far;
- mesh.userData.far=far;return mesh;
-}
-// The lightweight horizon remains under the streamed tiles. Close geometry
-// always wins and the lake fills the zero-elevation cells outside Toronto.
-export function horizon(atlas,scene,mat,skyline){
- const g=new T.PlaneGeometry(45056,34816,352,272);
- const a=g.getAttribute('position'),info=new Float32Array(a.count*3);
- for(let i=0;i<a.count;i++){
-  const x=a.getX(i),y=a.getY(i)+8192,z=atlas.alt(x,y);
-  a.setXYZ(i,x,y,z<.84?-4:Math.max(.03,z-3.8));info[3*i]=3;info[3*i+1]=1;
- }
- g.setAttribute('info',new T.BufferAttribute(info,3));g.computeVertexNormals();
- const ground=new T.Mesh(g,mat);scene.add(ground);
- const geo=new T.BoxGeometry(1,1,1);
- const mesh=new T.InstancedMesh(geo,new T.MeshLambertMaterial({color:0x647887}),skyline.length);
- const dummy=new T.Object3D();
- for(let i=0;i<skyline.length;i++){
-  const [x,y,z,w,l,h]=skyline[i];
-  dummy.position.set(x,y,z+h*.5-2);dummy.scale.set(w*.83,l*.83,h);dummy.updateMatrix();
-  mesh.setMatrixAt(i,dummy.matrix);
- }
- scene.add(mesh);
- const range={value:3200};
- mesh.material.onBeforeCompile=sh=>{
-  sh.uniforms.radius=range;
-  sh.vertexShader='uniform float radius;\n'+sh.vertexShader.replace('#include <project_vertex>',`
-   #include <project_vertex>
-   if(distance(cameraPosition.xy,instanceMatrix[3].xy)<radius)gl_Position=vec4(2.,2.,2.,1.);
-  `);
- };
- return high=>{range.value=high?4650:3100};
-}
-export class StreamingCity {
- constructor(atlas,scene,mat){this.atlas=atlas;this.scene=scene;this.mat=mat;this.active=new Map();this.queue=[];this.quality=true}
- refresh(e,n,force=false){
-  let x=Math.round(e/300),y=Math.round(n/300);
-  if(x===this.x&&y===this.y&&!force)return;
-  this.x=x;this.y=y;this.queue=[];
-  for(const [id,t] of this.atlas.tiles){
-   const dist=Math.hypot(t.x*1000+500-e,t.y*1000+500-n);
-   const entry=this.active.get(id),range=this.quality?4750:3200;
-   if(dist>range){
-    if(dist>range+250&&entry){entry.removeFromParent();entry.geometry.dispose();this.active.delete(id)}
-    continue;
-   }
-   const far=dist>(this.quality?2270:1620);
-   if(!entry||entry.userData.far!==far)this.queue.push({id,dist,far});
-  }
-  this.queue.sort((a,b)=>a.dist-b.dist);
- }
- process(initial=false){
-  const start=performance.now();
-  while(this.queue.length&&(performance.now()-start<5||initial)){
-   const {id,far}=this.queue.shift(),prev=this.active.get(id);
-   if(prev){prev.removeFromParent();prev.geometry.dispose()}
-   const tile=makeTile(this.atlas,id,this.mat,far);this.scene.add(tile);this.active.set(id,tile);
-  }
- }
-}
 export function airplane(){
  const model=new T.Group();
  function sheet(pts,col){
   const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(pts.flat(),3));
   geo.setIndex(pts.length===4?[0,1,2,0,2,3]:[0,1,2]);geo.computeVertexNormals();
   const m=new T.Mesh(geo,new T.MeshStandardMaterial({color:col,side:T.DoubleSide,roughness:.86,emissive:col,emissiveIntensity:.13}));
-  m.castShadow=true;model.add(m);
+  m.receiveShadow=true;model.add(m);
  }
  const nose=[0,2.95,.11],keel=[0,-1.77,-.41];
  for(const sign of [-1,1]){

@@ -50,6 +50,54 @@ struct Flight
         elapsed+=dt;
     }
 };
+// Units are metres. Static Nanite meshes own the visible world. The smaller
+// independent physics ring never requests render arrays in a baked build.
+struct Range
+{
+    static constexpr double warm=3500., prefetch=7900., keep=9700., lead=1250.;
+    static constexpr double physicsWarm=2210., physicsLoad=2850., physicsKeep=3600.;
+    static constexpr int cells=11;
+    static bool within(double distanceSq,double radius){return distanceSq<radius*radius;}
+    static bool wants(double currentSq,double forwardSq)
+    {
+        return within(currentSq,prefetch) || within(forwardSq,prefetch);
+    }
+};
+static_assert(Range::prefetch+Range::lead<Range::keep);
+static_assert(Range::keep/1000.+.5<Range::cells);
+inline Vec rightWing(const Flight& f)
+{
+    const Vec right{std::cos(f.yaw),-std::sin(f.yaw),0};
+    const Vec up=right.cross(f.nose());
+    return right*std::cos(f.bank)-up*std::sin(f.bank);
+}
+// Sweep the nose, body and outer folds every simulation step. Probe in
+// model coordinates, including bank rotation, so near misses still count.
+template<class Query> bool intersectsPlane(const Flight& f,Query&& blocked)
+{
+    const Vec forward=f.nose(),right=rightWing(f),up=right.cross(forward);
+    return blocked(f.pos) || blocked(f.pos+forward*2.) ||
+        blocked(f.pos-forward*1.1-up*.33) ||
+        blocked(f.pos-forward*1.35+right*1.68+up*.19) ||
+        blocked(f.pos-forward*1.35-right*1.68+up*.19);
+}
+// Distance-limited linear sampling of the final smoothed boom. Obstructions
+// retract the view immediately. Extension uses the normal chase damping.
+template<class Query> Vec safeCamera(Vec start,Vec proposed,Query&& blocked)
+{
+    const Vec d=proposed-start;
+    const double length=d.len();
+    const int steps=int(clamp(std::ceil(length/.19),1.,160.));
+    for (int i=1;i<=steps;++i)
+    {
+        const double t=double(i)/steps;
+        const Vec p=start+d*t;
+        if (blocked(p) || blocked(p-Vec{0,0,.18}) || blocked(p+Vec{.14,0,0}) ||
+            blocked(p-Vec{.14,0,0}) || blocked(p+Vec{0,.14,0}) || blocked(p-Vec{0,.14,0}))
+            return start+d*std::max(0.,t-.30/std::max(length,1.e-6));
+    }
+    return proposed;
+}
 struct Reader
 {
     const uint8_t* data;
@@ -136,6 +184,7 @@ struct Course
     std::vector<Vec> gates;
     double radius=60.;
     std::array<double,4> aerial{-2600,-2000,3600,3000},regional{-22000,-8000,23000,25000};
+    std::array<double,4> detail{};
     std::vector<std::array<Vec,3>> hall;
     bool landmarkHit(Vec p,const Terrain& ground) const
     {

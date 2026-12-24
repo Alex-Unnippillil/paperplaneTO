@@ -17,7 +17,8 @@ export function terrain(bytes) {
  };
 }
 export class Atlas {
- constructor(bytes,grid,route){
+ constructor(bytes,grid,route,forDisplay=false){
+  this.forDisplay=forDisplay;
   this.alt=terrain(grid);this.route=route;this.bytes=bytes;this.tiles=new Map();this.cache=new Map();
   let v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   if(v.getUint32(0)!==0x50544f31)throw Error('Invalid Toronto map');
@@ -28,7 +29,12 @@ export class Atlas {
   }
  }
  read(id){
-  if(this.cache.has(id))return this.cache.get(id);
+  if(this.cache.has(id)){
+   const cached=this.cache.get(id);
+   // Keep nearby collision data hot while loading scenery beyond it.
+   if(id!==this.lastUsed){this.cache.delete(id);this.cache.set(id,cached);this.lastUsed=id}
+   return cached;
+  }
   const meta=this.tiles.get(id);if(!meta)return [];
   const {x,y,off,len,size}=meta,b=unzlibSync(this.bytes.subarray(off,off+len));
   if(b.length!==size)throw Error('Tile length mismatch');
@@ -45,9 +51,19 @@ export class Atlas {
    }
    for(let k=0;k<tri.length;k++)tri[k]=u();
    const cx=(west+east)*.5,cy=(south+north)*.5;
-   features.push({type,value,p,tri,n,cx,cy,west,east,south,north,roof:this.alt(cx,cy)+value});
+   let roof=this.alt(cx,cy)+value,base=Infinity;
+   // An extrusion must meet the low end of a sloping site as well as
+   // clearing the high end. Physics and both mesh layers share this fit.
+   if(type===1){
+    for(let a=0;a<p.length;a+=2){
+     const z=this.alt(p[a],p[a+1]);
+     base=Math.min(base,z-1);roof=Math.max(roof,z+.5);
+    }
+   }
+   features.push({type,value,p,tri,n,cx,cy,west,east,south,north,roof,base});
   }
   if(i!==size)throw Error('Unexpected tile data');
+  if(this.forDisplay)return features;
   // The bin keys use world coordinates so footprints at a tile edge remain collidable.
   features.bins=new Map();
   for(const b of features){
@@ -100,6 +116,38 @@ export class Atlas {
   return '';
  }
 }
+// Locations of the folded glider in metres. Test the nose, keel and both
+// wings as well as the centre. The order matches the renderer's ZXY Euler.
+const hull=[[0,2.95,.11],[0,-1.77,-.41],[-2.61,-2.12,.36],[2.61,-2.12,.36],[-1.31,-2,.2],[1.31,-2,.2]];
+export function airframeHit(f,atlas){
+ const p=f.pos,hit=atlas.collision(p);
+ if(hit || p[2]>565)return hit;
+ const cs=Math.cos(f.yaw),sn=Math.sin(f.yaw),cb=Math.cos(f.bank),sb=Math.sin(f.bank),cp=Math.cos(f.pitch),sp=Math.sin(f.pitch);
+ for(const [x,y,z] of hull){
+  const lateral=cb*x+sb*z,vertical=cb*z-sb*x,forward=cp*y-sp*vertical;
+  const obstacle=atlas.collision([p[0]+cs*lateral+sn*forward,p[1]-sn*lateral+cs*forward,p[2]+sp*y+cp*vertical]);
+  if(obstacle)return obstacle;
+ }
+ return '';
+}
+// Sweep the camera centre and both sides of its near plane. Retract before
+// the first obstruction and damp expansion so a corner cannot fling it back.
+export function cameraArm(atlas,start,end,right,previous,dt){
+ const dx=end[0]-start[0],dy=end[1]-start[1],dz=end[2]-start[2];
+ const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy,dz)*2));
+ let limit=1;
+ if(Math.min(start[2],end[2])<565){
+  ray:for(let i=1;i<=steps;i++){
+   const t=i/steps,x=start[0]+t*dx,y=start[1]+t*dy,z=start[2]+t*dz;
+   for(const w of [0,-.52,.52]){
+    if(atlas.collision([x+w*right[0],y+w*right[1],z-.18])){
+     limit=Math.max(0,(i-2)/steps);break ray;
+    }
+   }
+  }
+ }
+ return Math.min(limit,ease(previous,1,6,dt));
+}
 export class Glider {
  constructor(route){this.route=route;this.reset()}
  reset(free=false,area=0){
@@ -123,7 +171,7 @@ export class Glider {
   const p=this.pos,s=this.speed*dt*Math.cos(this.pitch);
   p[0]+=Math.sin(this.yaw)*s;p[1]+=Math.cos(this.yaw)*s;
   p[2]=Math.min(p[2]+this.speed*dt*Math.sin(this.pitch),1250);
-  let hit=Math.abs(p[0])>22000||p[1]<-8000||p[1]>25000?'Map edge':atlas.collision(p);
+  let hit=Math.abs(p[0])>22000||p[1]<-8000||p[1]>25000?'Map edge':airframeHit(this,atlas);
   if(hit){
    this.crashes++;this.elapsed+=3;this.energy=1;
    if(this.free&&hit!=='Map edge')this.setAt([p[0],p[1],Math.max(hit==='CN Tower'?575:395,atlas.alt(p[0],p[1])+255,p[2]+80)],this.yaw);

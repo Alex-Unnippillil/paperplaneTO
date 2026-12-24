@@ -1,8 +1,8 @@
 {
   "features": {
-    "building": 484044,
+    "building": 483679,
     "motorway": 2322,
-    "road": 47132,
+    "road": 47201,
     "rail": 7483,
     "runway": 2,
     "land": 626146,
@@ -10,8 +10,10 @@
     "park": 158807
   },
   "details": {
-    "plan_vertices": 7167940,
-    "roof_and_surface_triangles": 4078926,
+    "plan_vertices": 7164650,
+    "roof_and_surface_triangles": 4076159,
+    "duplicate_buildings": 358,
+    "offshore_filtered": 7,
     "landmark_components_replaced": 10
   },
   "tiles": 731,
@@ -24,5 +26,5 @@
       3672
     ]
   ],
-  "bytes": 25342982
+  "bytes": 25341289
 }

@@ -12,6 +12,11 @@ import shapefile
 import shapely
 from shapely.geometry import shape, LineString, Polygon
 
+if __package__:
+    from .shore import DOCKS
+else:
+    from shore import DOCKS
+
 to_utm = Transformer.from_crs(4326,32617,always_xy=True)
 x0,y0 = to_utm.transform(-79.387057,43.642566)
 # Classification-based visual widths in metres. No lane counts are implied.
@@ -187,6 +192,8 @@ def build(root,output):
             vertices[kind] += len(pts)
         route_vectors(root,emit)
         surface_vectors(root,emit)
+        for width, path in DOCKS:
+            lines('road',width,LineString(path),emit,0)
     print('features:',counts)
     print('vertices:',vertices)
 

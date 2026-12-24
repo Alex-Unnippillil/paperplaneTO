@@ -1,8 +1,9 @@
 #pragma once
 #include "PaperCore.h"
+#include <map>
 namespace PTO
 {
-enum Surface { Plain=0,Glass=1,Brick=2,Roof=3,Land=4,Park=5,Lake=6,Road=7,Highway=8,Track=9,Runway=10,Light=11,Paper=12 };
+enum Surface { Plain=0,Glass=1,Brick=2,Roof=3,Land=4,Park=5,Lake=6,Road=7,Highway=8,Track=9,Runway=10,Light=11,Paper=12,Dock=13,Foliage=14,Shore=15 };
 struct Vertex
 {
     Vec p,normal;
@@ -35,6 +36,13 @@ struct Mesh
         const int32_t i=point(a,n,color,s,0,0,seed);
         point(b,n,color,s,u,0,seed); point(c,n,color,s,u,v,seed); point(d,n,color,s,0,v,seed);
         tri(i,i+1,i+2); tri(i,i+2,i+3);
+    }
+    void append(const Mesh& layer)
+    {
+        const int32_t first=int32_t(verts.size());
+        verts.insert(verts.end(),layer.verts.begin(),layer.verts.end());
+        index.reserve(index.size()+layer.index.size());
+        for (auto j:layer.index) index.push_back(first+j);
     }
     void frustum(Vec origin,double za,double zb,double r1,double r2,uint32_t color,Surface s=Plain,int slices=64,double sy=1.)
     {
@@ -90,7 +98,7 @@ struct Tile
         for (int32_t i:candidates) if (solids[i].contains(p)) return true;
         return false;
     }
-    bool decode(Reader r,const Record& rec,const Terrain& heights,bool drawBuildings=true)
+    bool decode(Reader r,const Record& rec,const Terrain& heights,bool draw=true)
     {
         origin={rec.x*1000.,rec.y*1000.,0.};
         const auto count=r.read<uint32_t>();
@@ -109,15 +117,29 @@ struct Tile
                 v={rec.x*1000.+r.read<int16_t>()*.1,rec.y*1000.+r.read<int16_t>()*.1,0};
                 center=center+v;
             }
-            center=center*(1./n);
-            const double base=heights.z(center),top=base+value;
             const uint32_t seed=(i+1)*2654435761u+uint32_t(rec.x)*7867u+uint32_t(rec.y)*9973u;
             const bool high=value>35.;
             const bool building=kind==1;
-            const bool draw=(!building || drawBuildings);
+            if (!draw && !building)
+            {
+                r.data+=size_t(t)*6; r.left-=size_t(t)*6;
+                continue;
+            }
+            double top=0.;
             if (building)
             {
-                Solid hit; hit.top=top; hit.ring=path; hit.bounds();
+                Solid hit; hit.ring=path; hit.bounds();
+                center={(hit.xmin+hit.xmax)*.5,(hit.ymin+hit.ymax)*.5,0.};
+                double low=heights.z(center),highPoint=low;
+                top=low+value;
+                for (const Vec p:path)
+                {
+                    const double z=heights.z(p);
+                    low=std::min(low,z); highPoint=std::max(highPoint,z);
+                }
+                top=std::max(top,highPoint+.5);
+                const double base=low-1.;
+                hit.top=top;
                 for (int y=bin(hit.ymin-origin.y);y<=bin(hit.ymax-origin.y);++y)
                     for (int x=bin(hit.xmin-origin.x);x<=bin(hit.xmax-origin.x);++x)
                         bins[y*16+x].push_back(int32_t(solids.size()));
@@ -136,8 +158,8 @@ struct Tile
                         const double width=(a-b).len();
                         if (width<.01) continue;
                         Vec up{0,0,top};
-                        const Vec bottom{0,0,base-6.};
-                        buildings.panel(a+bottom,b+bottom,b+up,a+up,rgb,high?Glass:Brick,width,value+6.,double(seed%101)/101.);
+                        const Vec bottom{0,0,base};
+                        buildings.panel(a+bottom,b+bottom,b+up,a+up,rgb,high?Glass:Brick,width,top-base,double(seed%101)/101.);
                     }
                 }
             }
@@ -149,14 +171,35 @@ struct Tile
                 const uint32_t color=building?(high?0x9fa6a5:0x777471):kind==2?0x999283:kind==3?0x235064:0x678154;
                 for (auto v:path)
                 {
-                    v.z=building?top:heights.z(v)+(kind==3?.06:kind==4?.035:0.);
-                    mesh.point(v,{0,0,1},color,surf,v.x,v.y);
+                    v.z=building?top:heights.z(v)+(kind==3?.12:kind==4?.055:0.);
+                    Vec normal{0,0,1};
+                    if (surf==Land || surf==Park)
+                    {
+                        const Vec ex{8,0,0},ey{0,8,0};
+                        normal=Vec{heights.z(v-ex)-heights.z(v+ex),heights.z(v-ey)-heights.z(v+ey),16.}.unit();
+                    }
+                    mesh.point(v,normal,color,surf,v.x,v.y);
                 }
                 for (int j=0;j<t;++j)
                 {
                     const auto a=r.read<uint16_t>(),b=r.read<uint16_t>(),c=r.read<uint16_t>();
                     if (a>=n || b>=n || c>=n) return false;
                     mesh.tri(ix+a,ix+b,ix+c);
+                }
+                if (surf==Land)
+                {
+                    // Close cut shoreline faces below the water surface. Interior
+                    // grid edges already have neighbours at the same elevation.
+                    for (int j=0;j<n;++j)
+                    {
+                        const auto a=mesh.verts[ix+j].p,b=mesh.verts[ix+(j+1)%n].p;
+                        if (std::min(a.z,b.z)>85.) continue;
+                        if ((a.x==b.x && std::abs(std::remainder(a.x,heights.step))<.01) ||
+                            (a.y==b.y && std::abs(std::remainder(a.y,heights.step))<.01)) continue;
+                        const double span=std::hypot(a.x-b.x,a.y-b.y);
+                        if (span<.01) continue;
+                        mesh.panel({a.x,a.y,-.82},{b.x,b.y,-.82},b,a,0x8d806c,Shore,span,std::max(a.z,b.z)+.82);
+                    }
                 }
             }
             else
@@ -171,9 +214,19 @@ struct Tile
                     const double lineLen=d.len();
                     if (lineLen<.01 || value<=.01) continue;
                     const Vec right=Vec{d.y,-d.x,0}*(.5*value/lineLen);
-                    const double lift=kind==6?.4:kind==7?.24:kind==8?.36:.18;
-                    auto ground=[&](Vec v){v.z=heights.z(v)+lift;return v;};
-                    const Surface surface=kind==5?Road:kind==6?Highway:kind==7?Track:Runway;
+                    const bool deck=kind==5 && value<=3.5;
+                    const double lift=kind==6?.4:kind==7?.26:kind==8?.36:.18;
+                    auto ground=[&](Vec v){v.z=deck?.35:heights.z(v)+lift;return v;};
+                    const Surface surface=deck?Dock:kind==5?Road:kind==6?Highway:kind==7?Track:Runway;
+                    // Airport paint comes from the georegistered photograph.
+                    if (surface==Runway)
+                    {
+                        const int32_t vi=int32_t(terrain.verts.size());
+                        for (const Vec v:{a-right,a+right,b+right,b-right})
+                            terrain.point(ground(v),{0,0,1},0x797978,surface,v.x,v.y);
+                        terrain.tri(vi,vi+1,vi+2); terrain.tri(vi,vi+2,vi+3);
+                        continue;
+                    }
                     const int32_t vi=int32_t(terrain.verts.size());
                     const uint32_t color=kind==7?0x574a41:kind==8?0x64686b:0x54595c;
                     terrain.point(ground(a-right),{0,0,1},color,surface,0,along);
@@ -182,12 +235,67 @@ struct Tile
                     terrain.point(ground(b+right),{0,0,1},color,surface,1,along);
                     terrain.point(ground(b-right),{0,0,1},color,surface,0,along);
                     terrain.tri(vi,vi+1,vi+2); terrain.tri(vi,vi+2,vi+3);
+                    if (deck)
+                    {
+                        for (int k=0;k<4;++k)
+                        {
+                            const auto u=terrain.verts[vi+k].p,v=terrain.verts[vi+(k+1)%4].p;
+                            terrain.panel({u.x,u.y,-.48},{v.x,v.y,-.48},v,u,0x5b4836,Plain);
+                        }
+                    }
                 }
             }
         }
         return r.ok && !r.left;
     }
 };
+// A single tree geometry pass during the editor bake, no per-tree actors.
+// The source points represent sampled canopy areas, not identified species.
+using Canopy=std::map<std::pair<int,int>,std::vector<Vec>>;
+inline bool readCanopy(Reader r,Canopy& cells)
+{
+    if (!r.left || r.left%8 || r.left>8000000) return false;
+    cells.clear();
+    while (r.left)
+    {
+        const double x=r.read<int32_t>()*.1,y=r.read<int32_t>()*.1;
+        if (std::abs(x)>26000. || std::abs(y)>27000.) return false;
+        cells[{int(std::floor(x/1000.)),int(std::floor(y/1000.))}].push_back({x,y,0});
+    }
+    return r.ok;
+}
+inline void addCanopy(Mesh& m,const Terrain& terrain,const std::vector<Vec>& sites)
+{
+    static constexpr uint32_t colours[]={0x4a6b35,0x435b33,0x54763a,0x677d39,0x537241,0x385b37};
+    for (auto base:sites)
+    {
+        uint32_t hash=uint32_t(int32_t(base.x*10))*2654435761u ^ uint32_t(int32_t(base.y*10))*2246822519u;
+        hash^=hash>>15; hash*=3266489917u; hash^=hash>>16;
+        const double h=7.+double(hash&255u)*.032;
+        const double radius=2.2+double((hash>>8)&255u)*.007;
+        const double angle=double(hash>>16)*Tau/65536.;
+        const auto tint=colours[hash%6];
+        base.z=terrain.z(base);
+        m.frustum(base,-.5,h*.44,.24,.14,0x634635,Plain,4);
+        // Two lobed rings, a low shaded skirt and a lit crown.
+        constexpr int sides=7;
+        const int32_t bot=m.point(base+Vec{0,0,h*.26},{0,0,-1},0x273c21,Foliage,.5,0.);
+        for (int k=0;k<2;++k) for (int j=0;j<sides;++j)
+        {
+            const double a=angle+Tau*(j+k*.33)/sides;
+            const double q=.5+.5*std::sin(a*3.+angle*1.3);
+            const Vec d{std::cos(a),std::sin(a),0};
+            const Vec p=base+d*(radius*(.82+q*.21-k*.2))+Vec{0,0,h*(.445+.35*k+.085*q)};
+            m.point(p,(d+Vec{0,0,k?.66:-.34}).unit(),k?tint:0x37562b,Foliage,.5+.5*d.x,.5+.5*d.y);
+        }
+        const int32_t tip=m.point(base+Vec{0,0,h},{0,0,1},tint,Foliage,.5,1.);
+        for (int j=0;j<sides;++j)
+        {
+            const int32_t a=bot+1+j,b=bot+1+(j+1)%sides;
+            m.tri(bot,b,a); m.tri(a,b,b+sides); m.tri(a,b+sides,a+sides); m.tri(a+sides,b+sides,tip);
+        }
+    }
+}
 inline bool surveyed(Reader r,Mesh& mesh,Course* route=nullptr)
 {
     const auto count=r.read<uint32_t>();

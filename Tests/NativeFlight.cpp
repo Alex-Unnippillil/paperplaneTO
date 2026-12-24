@@ -69,6 +69,17 @@ int main(int argc,char** argv)
     box.ring={{1,1},{2,1},{2,3},{1,3}};
     box.top=5.; box.bounds();
     assert(box.contains({1.5,2,3}) && !box.contains({1.5,2,6}) && !box.contains({.5,1,3}));
+    // Camera must retract in front of a narrow wall even if the destination
+    // point is free, and wing contacts must precede centreline penetration.
+    const auto slab=[](PTO::Vec p){return p.y<=-3. && p.y>=-3.25;};
+    const PTO::Vec cam=PTO::safeCamera({0,0,10},{0,-8,12},slab);
+    assert(cam.y>-3 && cam.y<-2 && !slab(cam));
+    assert(PTO::safeCamera({0,0,10},{0,-2,11},slab).y==-2.);
+    assert(PTO::intersectsPlane(PTO::Flight{},[](PTO::Vec p){return p.x>1.5;}));
+    assert(!PTO::intersectsPlane(PTO::Flight{},[](PTO::Vec p){return p.x>2.;}));
+    assert(PTO::Range::wants(9000.*9000.,7750.*7750.));
+    assert(!PTO::Range::wants(9800.*9800.,8550.*8550.));
+    assert(PTO::Range::within(9000.*9000.,PTO::Range::keep));
     auto raw=load("Content/City/Terrain.bin");
     PTO::Terrain ground;
     assert(ground.load(bytes(raw)));
@@ -101,7 +112,11 @@ int main(int argc,char** argv)
     check(PTO::horizon(ground));
     assert(circuit.landmarkHit({227.83,1254.12,100.},ground));
     assert(!circuit.landmarkHit({227.83,1254.12,130.},ground));
-    size_t solids=0,triangles=0;
+    PTO::Canopy trees;
+    auto canopyBytes=load("Content/City/Canopy.bin");
+    assert(!PTO::readCanopy({canopyBytes.data(),canopyBytes.size()-1},trees));
+    assert(PTO::readCanopy(bytes(canopyBytes),trees));
+    size_t solids=0,triangles=0,batches=0,treesAdded=0,combinedTriangles=0,docks=0,shores=0;
     for (const auto& rec:index)
     {
         std::vector<uint8_t> tileBytes(rec.raw);
@@ -111,12 +126,29 @@ int main(int argc,char** argv)
         if (!tile.decode(bytes(tileBytes),rec,ground)) {std::cerr<<"bad tile "<<rec.x<<','<<rec.y<<"\n"; return 2;}
         check(tile.terrain); check(tile.buildings);
         solids+=tile.solids.size(); triangles+=(tile.terrain.index.size()+tile.buildings.index.size())/3;
-        if (rec.x==0 && rec.y==0)
+        PTO::Tile baked;
+        assert(baked.decode(bytes(tileBytes),rec,ground,false));
+        assert(baked.terrain.index.empty() && baked.buildings.index.empty() && baked.solids.size()==tile.solids.size());
+        for (size_t i=0;i<tile.solids.size();++i) assert(baked.solids[i].top==tile.solids[i].top);
+        const auto expected=tile.buildings.index.size()+tile.terrain.index.size();
+        tile.terrain.append(tile.buildings);
+        assert(tile.terrain.index.size()==expected && expected>0);
+        for (const auto& v:tile.terrain.verts)
         {
-            PTO::Tile baked;
-            assert(baked.decode(bytes(tileBytes),rec,ground,false));
-            assert(baked.buildings.index.empty() && baked.solids.size()==tile.solids.size());
+            if (v.surface==PTO::Shore && v.p.z<-.4) ++shores;
+            if (v.surface==PTO::Dock) { ++docks; assert(v.p.z==.35); }
+            if (v.surface==PTO::Runway) assert(v.u==v.p.x && v.v==v.p.y);
+            if (v.surface==PTO::Roof) assert(v.p.z+.001>=ground.z(v.p)+.5);
         }
+        auto sites=trees.find({rec.x,rec.y});
+        if (sites!=trees.end())
+        {
+            PTO::addCanopy(tile.terrain,ground,sites->second);
+            treesAdded+=sites->second.size();
+        }
+        check(tile.terrain);
+        combinedTriangles+=tile.terrain.index.size()/3;
+        ++batches;
         for (const auto p:spawns) assert(!tile.contains(p) && ground.z(p)<p.z);
         if (std::abs(rec.x)<=4 && std::abs(rec.y)<=4)
         {
@@ -124,6 +156,8 @@ int main(int argc,char** argv)
             downtown.emplace(std::make_pair(rec.x,rec.y),std::move(tile));
         }
     }
+    assert(batches==index.size() && docks>0 && shores>0 && treesAdded>0);
+    std::cout<<batches<<" nonempty mesh inputs, "<<treesAdded<<" canopy sites, "<<combinedTriangles<<" triangles with trees, "<<docks/4<<" dock panels, "<<shores/2<<" shoreline panels.\n";
     PTO::Flight pilot;
     pilot.pos=circuit.start;
     pilot.yaw=PTO::course(circuit.start,circuit.gates.front());
@@ -138,12 +172,15 @@ int main(int argc,char** argv)
             pilot.step(1./120,heading*2.4,up/.74,false);
             assert(pilot.elapsed<timeout);
             auto p=pilot.pos;
-            bool hit=circuit.landmarkHit(p,ground) || p.z<ground.z(p)+.9;
-            for (int x=-1;x<=1;++x) for (int y=-1;y<=1;++y)
-            {
-                auto it=downtown.find({int(std::floor(p.x/1000.))+x,int(std::floor(p.y/1000.))+y});
-                if (it!=downtown.end() && it->second.contains(p)) hit=true;
-            }
+            const bool hit=PTO::intersectsPlane(pilot,[&](PTO::Vec q){
+                if (circuit.landmarkHit(q,ground) || q.z<ground.z(q)+.9) return true;
+                for (int x=-1;x<=1;++x) for (int y=-1;y<=1;++y)
+                {
+                    auto it=downtown.find({int(std::floor(q.x/1000.))+x,int(std::floor(q.y/1000.))+y});
+                    if (it!=downtown.end() && it->second.contains(q)) return true;
+                }
+                return false;
+            });
             if (hit) {std::cerr<<"Route blocked at "<<p.x<<","<<p.y<<","<<p.z<<" heading to "<<goal.x<<","<<goal.y<<"\n";return 3;}
         }
     }

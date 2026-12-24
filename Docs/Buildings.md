@@ -15,7 +15,7 @@ The [City of Toronto 3D Massing release](https://open.toronto.ca/dataset/3d-mass
 | Rogers Centre | 9,073 triangles | 3D surface model, ID 2681 in tile 50G_SOUTH_2 |
 | Toronto City Hall | 1,232 triangles | 3D surface model, ID 3786 in tile 50H_SOUTH_3 |
 
-The intermediate city file contains 484,054 outlines. One building can have several outlines, including nested sections. The game packer removes approximate footprints where it substitutes detailed landmarks. The 3,221,737 input shapefile records include repeated projections, partial surfaces and triangles, so none of these counts measures the number of distinct buildings.
+The intermediate city file contains 484,054 outlines. One building can have several outlines, including nested sections. The game packer removes 10 outlines where it substitutes detailed landmarks, 7 misplaced maritime structures and 358 duplicate extrusions. It compares rings after snapping and normalizing winding and vertex order. This leaves 483,679 building sections. Each wall extends below the lowest footprint vertex. Each roof clears the highest sampled corner by at least half a metre. The 3,221,737 input shapefile records include repeated projections, partial surfaces and triangles, so none of these counts measures the number of distinct buildings.
 
 ### Geometry and scale
 

@@ -8,6 +8,8 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/Queue.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -96,9 +98,14 @@ struct FPaperScene
     TSharedPtr<FWork,ESPMode::ThreadSafe> Work=MakeShared<FWork,ESPMode::ThreadSafe>();
     TMap<FIntPoint,FResident> Active;
     TSet<FIntPoint> Pending;
-    TSet<FIntPoint> Static;
+    // GPU scene lifetime is independent of the small CPU collision ring.
+    TMap<FIntPoint,TWeakObjectPtr<UStaticMeshComponent>> Rendered;
+    TMap<FIntPoint,TSharedPtr<FStreamableHandle>> Loading;
+    bool bBaked=false,bPriming=true;
+    float Reveal=0.f;
+    int32 ReadyCount=0,RequiredCount=0;
     PTO::Flight Glider;
-    FVector CameraPos=FVector::ZeroVector;
+    PTO::Vec CameraPos;
     int32 Gate=0,Area=0,Crashes=0;
     float Cooldown=0.f,Toast=0.f;
     double Best=0.;
@@ -160,7 +167,23 @@ APaperFlightPawn::APaperFlightPawn()
     PP.bOverride_AutoExposureMinBrightness=true; PP.AutoExposureMinBrightness=1.f;
     PP.bOverride_AutoExposureMaxBrightness=true; PP.AutoExposureMaxBrightness=6.f;
     PP.bOverride_BloomIntensity=true; PP.BloomIntensity=.21f;
-    PP.bOverride_VignetteIntensity=true; PP.VignetteIntensity=.21f;
+    PP.bOverride_VignetteIntensity=true; PP.VignetteIntensity=.15f;
+    // Centimetres. A useful GI radius has to reach the ground during the
+    // high-rise turns. The most expensive trace mode stays opt-in.
+    const bool bPerformance=FParse::Param(FCommandLine::Get(),TEXT("PaperPerformance"));
+    PP.bOverride_LumenSceneViewDistance=true; PP.LumenSceneViewDistance=bPerformance?35000.f:65000.f;
+    PP.bOverride_LumenMaxTraceDistance=true; PP.LumenMaxTraceDistance=bPerformance?24000.f:46000.f;
+    PP.bOverride_LumenSceneDetail=true; PP.LumenSceneDetail=bPerformance?1.f:1.35f;
+    PP.bOverride_LumenSceneLightingQuality=true; PP.LumenSceneLightingQuality=bPerformance?1.f:1.25f;
+    PP.bOverride_LumenFinalGatherQuality=true; PP.LumenFinalGatherQuality=bPerformance?1.f:1.25f;
+    PP.bOverride_LumenReflectionQuality=true; PP.LumenReflectionQuality=bPerformance?1.f:1.4f;
+    PP.bOverride_LumenMaxRoughnessToTraceReflections=true;
+    PP.LumenMaxRoughnessToTraceReflections=bPerformance?.29f:.38f;
+    PP.bOverride_LumenSceneLightingUpdateSpeed=true; PP.LumenSceneLightingUpdateSpeed=1.4f;
+    PP.bOverride_LumenFinalGatherLightingUpdateSpeed=true; PP.LumenFinalGatherLightingUpdateSpeed=1.35f;
+    PP.bOverride_LumenRayLightingMode=true;
+    PP.LumenRayLightingMode=bPerformance?ELumenRayLightingModeOverride::SurfaceCache:
+        ELumenRayLightingModeOverride::HitLightingForReflections;
 }
 void APaperFlightPawn::BeginPlay()
 {
@@ -184,19 +207,25 @@ void APaperFlightPawn::BeginPlay()
         UE_LOG(LogTemp,Warning,TEXT("Run Build-Windows.ps1 to bake the Toronto materials and Nanite geometry."));
         Paint=UMaterial::GetDefaultMaterial(MD_Surface);
     }
-    for (int I=-1;I<=1;++I) for (int J=-1;J<=1;++J)
-        if (FPackageName::DoesPackageExist(FString(TEXT("/Game/TOBaked/"))+PTO::BakedKey(I,J))) S.Static.Add(FIntPoint(I,J));
-
+    S.bBaked=FPackageName::DoesPackageExist(FString(TEXT("/Game/TOBaked/"))+PTO::BakedKey(0,0));
+    UE_LOG(LogTemp,Display,TEXT("Paperplane city mode %s, map cells %d"),
+        S.bBaked?TEXT("Nanite assets"):TEXT("procedural"),S.City().Tiles.Num());
+    if (FParse::Param(FCommandLine::Get(),TEXT("PaperRequireBake")) && !S.bBaked)
+    {
+        S.bInvalid=true;
+        UE_LOG(LogTemp,Error,TEXT("The packaged city has no baked geometry."));
+        return;
+    }
     auto* Sun=NewObject<UDirectionalLightComponent>(this);
     Sun->SetupAttachment(RootComponent); Sun->SetMobility(EComponentMobility::Movable);
     Sun->SetRelativeRotation(FRotator(-24.,51.,0.));
-    Sun->SetIntensity(28.f); Sun->SetLightColor(FLinearColor(1.f,.84f,.68f));
+    Sun->SetIntensity(34.f); Sun->SetLightColor(FLinearColor(1.f,.895f,.765f));
     Sun->SetAtmosphereSunLight(true); Sun->RegisterComponent();
     auto* Air=NewObject<USkyAtmosphereComponent>(this);
     Air->SetupAttachment(RootComponent); Air->RegisterComponent();
     auto* Haze=NewObject<UExponentialHeightFogComponent>(this);
-    Haze->SetupAttachment(RootComponent); Haze->SetFogDensity(.009f); Haze->SetStartDistance(6000.f);
-    Haze->SetFogHeightFalloff(.055f); Haze->RegisterComponent();
+    Haze->SetupAttachment(RootComponent); Haze->SetFogDensity(.013f); Haze->SetStartDistance(14000.f);
+    Haze->SetFogHeightFalloff(.025f); Haze->RegisterComponent();
     auto* Sky=NewObject<USkyLightComponent>(this);
     Sky->SetupAttachment(RootComponent); Sky->SetMobility(EComponentMobility::Movable);
     Sky->SetRealTimeCapture(true); Sky->SetIntensity(1.12f); Sky->RegisterComponent();
@@ -230,7 +259,7 @@ void APaperFlightPawn::ResetFlight(bool bFree,int32 Area)
     auto& S=*Scene;
     S.bFree=bFree; S.Area=Area; S.Gate=0; S.Crashes=0;
     S.Glider={}; S.bWon=false; S.bPaused=false; S.bFlying=true;
-    S.Cooldown=0.f; S.Toast=0.f; S.bCovered=false;
+    S.Cooldown=0.f; S.Toast=0.f; S.bCovered=false; S.bPriming=true; S.Reveal=0.f;
     S.Respawn();
 }
 void APaperFlightPawn::Stream()
@@ -238,43 +267,108 @@ void APaperFlightPawn::Stream()
     auto& S=*Scene;
     const auto V=S.Glider.pos;
     const auto Origin=Cell(V);
+    using Limits=PTO::Range;
+    const auto Ahead=V+S.Glider.nose()*Limits::lead;
+    const auto RadiusSq=[](double M){return M*M;};
+    // Keep the terrain and buildings together as one atomic rendering cell.
+    // Handles hold strong references up to registration by the game thread.
+    if (S.bBaked)
+    {
+        int32 Budget=3;
+        for (auto It=S.Loading.CreateIterator();It && Budget>0;++It)
+        {
+            const auto& Handle=It.Value();
+            if (!Handle->HasLoadCompleted()) continue;
+            const FIntPoint Key=It.Key();
+            if (DistanceSquared(Key,V)<RadiusSq(Limits::keep))
+            {
+                auto* Mesh=Handle->GetLoadedAsset<UStaticMesh>();
+                if (!Mesh)
+                {
+                    UE_LOG(LogTemp,Error,TEXT("Missing baked cell %s"),*PTO::BakedKey(Key.X,Key.Y));
+                    S.bInvalid=true; return;
+                }
+                auto* Component=NewObject<UStaticMeshComponent>(this);
+                Component->SetupAttachment(RootComponent);
+                Component->SetRelativeLocation(PTO::Unreal({Key.X*1000.,Key.Y*1000.,0}));
+                Component->SetStaticMesh(Mesh);
+                Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Component->SetCanEverAffectNavigation(false);
+                Component->RegisterComponent();
+                S.Rendered.Add(Key,TWeakObjectPtr<UStaticMeshComponent>(Component));
+                --Budget;
+            }
+            It.RemoveCurrent();
+        }
+        for (auto It=S.Rendered.CreateIterator();It;++It)
+        {
+            if (DistanceSquared(It.Key(),V)<=RadiusSq(Limits::keep)) continue;
+            if (It.Value().IsValid()) It.Value()->DestroyComponent();
+            It.RemoveCurrent();
+        }
+        const bool bWarm=S.bPriming;
+        S.RequiredCount=0; S.ReadyCount=0;
+        TArray<FIntPoint> Requests;
+        for (int X=-Limits::cells;X<=Limits::cells;++X)
+            for (int Y=-Limits::cells;Y<=Limits::cells;++Y)
+            {
+                const FIntPoint K=Origin+FIntPoint(X,Y);
+                if (!S.City().Tiles.Contains(K)) continue;
+                const double D=DistanceSquared(K,V);
+                const bool bResident=S.Rendered.Contains(K);
+                if (D<RadiusSq(Limits::warm)) { ++S.RequiredCount; if (bResident) ++S.ReadyCount; }
+                if (bResident || S.Loading.Contains(K)) continue;
+                if (Limits::wants(D,DistanceSquared(K,Ahead))) Requests.Add(K);
+            }
+        if (bWarm && S.RequiredCount==S.ReadyCount) S.bPriming=false;
+        const auto Priority=[&](FIntPoint K)
+        {
+            const double D=DistanceSquared(K,V);
+            return D<RadiusSq(Limits::warm)?D:RadiusSq(Limits::warm)+std::min(D,DistanceSquared(K,Ahead));
+        };
+        Requests.Sort([&](FIntPoint A,FIntPoint B){return Priority(A)<Priority(B);});
+        for (FIntPoint Key:Requests)
+        {
+            if (S.Loading.Num()>=8) break;
+            const auto Path=FSoftObjectPath(PTO::AssetPath(PTO::BakedKey(Key.X,Key.Y)));
+            auto Handle=UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,FStreamableDelegate());
+            if (!Handle.IsValid()) { S.bInvalid=true; return; }
+            S.Loading.Add(Key,MoveTemp(Handle));
+        }
+    }
+    else S.bPriming=false;
+
     FReady Result;
+    const double Keep=S.bBaked?Limits::physicsKeep:5600.;
     if (S.Work->Done.Dequeue(Result))
     {
         S.Pending.Remove(Result.Key);
         if (!Result.Payload.IsValid()) {S.bInvalid=true;return;}
-        if (DistanceSquared(Result.Key,V)<4300.*4300.)
+        if (DistanceSquared(Result.Key,V)<RadiusSq(Keep))
         {
             auto& Resident=S.Active.Add(Result.Key);
             Resident.Payload=Result.Payload;
             auto& Tile=*Result.Payload;
             const PTO::Vec Location{Result.Key.X*1000.,Result.Key.Y*1000.,0};
             if (!Tile.terrain.index.empty()) Resident.Components.Emplace(Upload(this,Paint,Tile.terrain,Location));
-            if (S.Static.Contains(Result.Key))
-            {
-                auto* Blocks=LoadObject<UStaticMesh>(nullptr,*PTO::AssetPath(PTO::BakedKey(Result.Key.X,Result.Key.Y)));
-                if (!Blocks) { S.bInvalid=true; return; }
-                auto* Component=NewObject<UStaticMeshComponent>(this);
-                Component->SetupAttachment(RootComponent); Component->SetRelativeLocation(PTO::Unreal(Location));
-                Component->SetStaticMesh(Blocks); Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Component->SetCanEverAffectNavigation(false); Component->RegisterComponent();
-                Resident.Components.Emplace(Component);
-            }
-            else if (!Tile.buildings.index.empty()) Resident.Components.Emplace(Upload(this,Paint,Tile.buildings,Location));
+            if (!Tile.buildings.index.empty()) Resident.Components.Emplace(Upload(this,Paint,Tile.buildings,Location));
             Tile.terrain=PTO::Mesh{}; Tile.buildings=PTO::Mesh{};
         }
     }
     for (auto It=S.Active.CreateIterator();It;++It)
-        if (DistanceSquared(It.Key(),V)>4300.*4300.) { It.Value().Unload(); It.RemoveCurrent(); }
+        if (DistanceSquared(It.Key(),V)>RadiusSq(Keep)) { It.Value().Unload(); It.RemoveCurrent(); }
 
-    S.bCovered=true;
+    S.bCovered=!S.bPriming;
     TArray<FIntPoint> Candidates;
-    for (int X=-4;X<=4;++X) for (int Y=-4;Y<=4;++Y)
+    for (int X=-5;X<=5;++X) for (int Y=-5;Y<=5;++Y)
     {
         const FIntPoint K=Origin+FIntPoint(X,Y);
-        if (!S.City().Tiles.Contains(K) || S.Active.Contains(K)) continue;
-        if (DistanceSquared(K,V)<1800.*1800.) S.bCovered=false;
-        if (DistanceSquared(K,V)<3900.*3900. && !S.Pending.Contains(K)) Candidates.Add(K);
+        if (!S.City().Tiles.Contains(K)) continue;
+        const double D=DistanceSquared(K,V);
+        if (D<RadiusSq(Limits::physicsWarm) && (!S.Active.Contains(K) || (S.bBaked && !S.Rendered.Contains(K))))
+            S.bCovered=false;
+        if (!S.Active.Contains(K) && !S.Pending.Contains(K) && D<RadiusSq(S.bBaked?Limits::physicsLoad:4800.))
+            Candidates.Add(K);
     }
     Candidates.Sort([&](FIntPoint A,FIntPoint B){return DistanceSquared(A,V)<DistanceSquared(B,V);});
     for (FIntPoint Key:Candidates)
@@ -282,7 +376,7 @@ void APaperFlightPawn::Stream()
         if (S.Pending.Num()>=3) break;
         S.Pending.Add(Key);
         const auto Work=S.Work;
-        const bool bMakeBlocks=!S.Static.Contains(Key);
+        const bool bMakeBlocks=!S.bBaked;
         const PTO::Record Record=S.City().Tiles.FindChecked(Key);
         Async(EAsyncExecution::ThreadPool,[Work,Key,bMakeBlocks,Record]()
         {
@@ -301,19 +395,19 @@ void APaperFlightPawn::FrameCamera(double Dt)
     const FVector P=PTO::Unreal(F.pos);
     Plane->SetWorldLocationAndRotation(P,FRotator(F.pitch*360./PTO::Tau,F.yaw*360./PTO::Tau,F.bank*360./PTO::Tau));
     const PTO::Vec Offset{-std::sin(F.yaw)*8.,-std::cos(F.yaw)*8.,2.45-Nose.z*5.};
-    FVector Ideal=PTO::Unreal(F.pos+Offset);
-    for (int I=1;I<=8;++I)
-    {
-        if (!S.Obstacle(F.pos+Offset*(I/8.))) continue;
-        Ideal=PTO::Unreal(F.pos+Offset*(std::max(1,I-1)/8.));
-        break;
-    }
     const double Blend=1.-std::exp(-Dt*17.);
-    S.CameraPos=S.bCameraSet?FMath::Lerp(S.CameraPos,Ideal,Blend):Ideal;
+    const auto Ideal=F.pos+Offset;
+    const auto Desired=S.bCameraSet?S.CameraPos+(Ideal-S.CameraPos)*Blend:Ideal;
+    // Constrain after smoothing too. Testing the ideal view alone still lets
+    // the camera interpolate through a wall while banking around a corner.
+    S.CameraPos=PTO::safeCamera(F.pos,Desired,[&S](PTO::Vec Q){return S.Obstacle(Q);});
+    const double Gap=(S.CameraPos-F.pos).len();
+    Plane->SetVisibility(Gap>2.1);
     S.bCameraSet=true;
-    FRotator Facing=(P+PTO::Unreal(Nose)*14.+FVector(0,0,180)-S.CameraPos).Rotation();
+    const FVector View=PTO::Unreal(S.CameraPos);
+    FRotator Facing=(P+PTO::Unreal(Nose)*14.+FVector(0,0,180)-View).Rotation();
     Facing.Roll=F.bank*8.;
-    Chase->SetWorldLocationAndRotation(S.CameraPos,Facing);
+    Chase->SetWorldLocationAndRotation(View,Facing);
     Chase->SetFieldOfView(float(76.+F.speed*.125));
     Hoop->SetVisibility(!S.bFree && !S.bWon);
     if (!S.bFree && !S.bWon)
@@ -344,12 +438,14 @@ void APaperFlightPawn::Tick(float DeltaSeconds)
         S.bFlying=true;
     }
     Stream();
+    if (!S.bCovered) S.Reveal=0.f;
+    else S.Reveal=FMath::Min(1.f,S.Reveal+DeltaSeconds*3.5f);
     if (!S.bCovered || !S.bFlying || S.bPaused || S.bWon || S.bInvalid) {FrameCamera(0.); return;}
     const double Dt=FMath::Min(.1,double(DeltaSeconds));
     if (S.Cooldown>0.f)
     {
         S.Cooldown-=float(Dt);
-        if (S.Cooldown<=0.f) {S.Respawn();FrameCamera(0.);}
+        if (S.Cooldown<=0.f) {S.Respawn();S.bPriming=true;S.bCovered=false;S.Reveal=0.f;FrameCamera(0.);}
         return;
     }
     S.Toast-=float(Dt);
@@ -368,7 +464,7 @@ void APaperFlightPawn::Tick(float DeltaSeconds)
         const PTO::Vec Prev=F.pos;
         F.step(Dt/N,Turn,Lift,bBoost);
         const bool bOutside=!S.Inside(F.pos);
-        if (S.Obstacle(F.pos) || bOutside)
+        if (bOutside || PTO::intersectsPlane(F,[&S](PTO::Vec Q){return S.Obstacle(Q);}))
         {
             F.pos=Prev; ++S.Crashes; F.elapsed+=3.;
             S.Cooldown=1.2f; S.Message=bOutside?TEXT("MAP EDGE"):TEXT("HARD LANDING");
@@ -419,6 +515,7 @@ void APaperFlightHUD::DrawHUD()
     {
         Write(TEXT("Toronto data failed to load. Check the project log."),W*.5f,H*.48f,1.4f,White,true);return;
     }
+    if (S.Reveal<1.f) DrawRect(FLinearColor(.006f,.018f,.028f,1.f-S.Reveal),0,0,W,H);
     const auto& F=S.Glider;
     const auto Count=int32(S.Route().gates.size());
     DrawRect(Ink,X,32*U,306*U,90*U);
@@ -455,7 +552,8 @@ void APaperFlightHUD::DrawHUD()
             S.Cooldown>0.f?S.Message:FString(TEXT("FLY TORONTO"));
         DrawRect(Ink,W*.5f-407*U,H*.26f,814*U,181*U);
         Write(Title,W*.5f,H*.26f+17*U,2.45f,White,true);
-        const FString Sub=bWait?TEXT("Streaming nearby city blocks"):S.bWon?TimeString(F.elapsed)+TEXT("    /    ENTER TO REPLAY"):
+        const FString Sub=bWait?FString::Printf(TEXT("Preparing local map  %d / %d"),S.bBaked?S.ReadyCount:S.Active.Num(),
+            S.bBaked?S.RequiredCount:S.Active.Num()+S.Pending.Num()):S.bWon?TimeString(F.elapsed)+TEXT("    /    ENTER TO REPLAY"):
             S.bPaused?TEXT("P   RESUME"):S.Cooldown>0.f?TEXT("RETURNING TO CHECKPOINT    +3s"):TEXT("ENTER   Launch circuit      F   Free flight      1-9   Jump to district");
         Write(Sub,W*.5f,H*.26f+82*U,1.17f,Gold,true);
         Write(TEXT("A / D    Turn      W    Climb      S    Dive      SPACE    Boost"),W*.5f,H*.26f+125*U,1.1f,White,true);

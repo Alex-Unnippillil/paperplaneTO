@@ -20,7 +20,7 @@ inline FLinearColor Tint(uint32_t rgb)
 inline FString BakedKey(int x,int y)
 {
     auto Axis=[](int a){ return FString::Printf(TEXT("%s%d"),a<0?TEXT("W"):TEXT("E"),FMath::Abs(a)); };
-    return FString(TEXT("Blocks_"))+Axis(x)+TEXT("_")+Axis(y);
+    return FString(TEXT("City_"))+Axis(x)+TEXT("_")+Axis(y);
 }
 inline FString AssetPath(const FString& Key) { return TEXT("/Game/TOBaked/")+Key+TEXT(".")+Key; }
 inline FString Path(const TCHAR* File) { return FPaths::Combine(FPaths::ProjectContentDir(),TEXT("City"),File); }
@@ -79,8 +79,15 @@ struct Data
         for (const auto& Item:Object->GetArrayField(TEXT("areas"))) Areas.Add(Item->AsString());
         const auto& Local=Object->GetArrayField(TEXT("ortho"));
         const auto& Regional=Object->GetArrayField(TEXT("regional"));
-        if (Local.Num()!=4 || Regional.Num()!=4) return false;
-        for (int K=0;K<4;++K) { Route.aerial[K]=Local[K]->AsNumber(); Route.regional[K]=Regional[K]->AsNumber(); }
+        const auto& Detail=Object->GetArrayField(TEXT("detail"));
+        if (Local.Num()!=4 || Regional.Num()!=4 || Detail.Num()!=4) return false;
+        for (int K=0;K<4;++K)
+        {
+            Route.aerial[K]=Local[K]->AsNumber(); Route.regional[K]=Regional[K]->AsNumber();
+            Route.detail[K]=Detail[K]->AsNumber();
+        }
+        for (const auto& Bounds:{Route.aerial,Route.regional,Route.detail})
+            if (!(Bounds[0]<Bounds[2] && Bounds[1]<Bounds[3])) return false;
         return Route.radius>0 && !Route.gates.empty() && Spawns.Num()>0 && Spawns.Num()==Areas.Num();
     }
     bool Decode(const Record& Row,Tile& Out,bool bBuild=true) const
