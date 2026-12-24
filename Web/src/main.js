@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {Atlas,Glider,yawTo,distance,cameraArm,ease} from './world.js';
+import {Atlas,Glider,addStreetPass,yawTo,distance,cameraArm,ease} from './world.js';
 import {download,fetchMap} from './download.js';
 import {Weather,modes,precipitation} from './weather.js';
 import {harbor} from './harbor.js';
@@ -12,6 +12,14 @@ import {architecturalDetails} from './architecture.js';
 import {traffic} from './traffic.js';
 import {Challenges} from './challenges.js';
 
+import {towerData} from './structure-data.js';
+import {Survey} from './survey.js';
+import {furniture} from './furniture.js';
+import {rail} from './rail.js';
+
+WORLD.towerData=towerData;
+const financial=addStreetPass(WORLD);
+const localDetail=new Map();
 const $=id=>document.getElementById(id), V=T.Vector3;
 const on=(id,fn)=>$(id).addEventListener('click',fn);
 const status=s=>{$('status').textContent=s};
@@ -28,6 +36,7 @@ async function localAssets(){
   $('pick').onchange=async event=>{
    const input=[...event.target.files],files=FILES.map(name=>input.find(f=>f.name===name));
    if(files.some(f=>!f)){$('problem').textContent='Choose the folder with the city .bin and .jpg files.';return}
+   for(const f of input)if(/^Survey[0-9]+\.webp$/.test(f.name))localDetail.set(f.name,f);
    $('choose').hidden=true;$('problem').textContent='';
    resolve(await Promise.all(files.map(async f=>new Uint8Array(await f.arrayBuffer()))));
   };
@@ -41,7 +50,7 @@ async function texture(d,software=false,limit=8192){
  let t;
  if((mip||limit<=4096)&&typeof createImageBitmap==='function'){
   try{
-   const image=await createImageBitmap(blob,{...(!mip&&{resizeWidth:limit,resizeQuality:'high'}),imageOrientation:'flipY'});
+   const image=await createImageBitmap(blob,{...((!mip||limit<=2112)&&{resizeWidth:limit,resizeQuality:'high'}),imageOrientation:'flipY'});
    t=new T.Texture(image);t.flipY=false;t.needsUpdate=true;
   }catch{} // Fall through for engines without bitmap resampling.
  }
@@ -53,7 +62,7 @@ async function texture(d,software=false,limit=8192){
   const ratio=limit/Math.max(t.image.width,t.image.height),canvas=document.createElement('canvas');
   canvas.width=Math.round(t.image.width*ratio);canvas.height=Math.round(t.image.height*ratio);
   const ctx=canvas.getContext('2d');ctx.imageSmoothingQuality='high';
-  ctx.drawImage(t.image,0,0,canvas.width,canvas.height);t.image=canvas;
+  ctx.drawImage(t.image,0,0,canvas.width,canvas.height);t.image.close?.();t.image=canvas;
  }
  t.colorSpace=T.SRGBColorSpace;t.anisotropy=software?2:8;return t;
 }
@@ -103,6 +112,14 @@ async function boot(){
  const reflections=harbor(scene,renderer,env.uniforms);
  const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
  const games=new Challenges(scene),drive=traffic(atlas,scene,env.uniforms);
+ const furnishings=furniture(atlas,scene,env.uniforms),trains=rail(atlas,scene,env.uniforms);
+ const panel=async(name,size)=>{
+  const bytes=hosted?await download(SITE?name:'Detail/'+name,SITE?.[name],undefined,true):
+   new Uint8Array(await localDetail.get(name).arrayBuffer());
+  return texture(bytes,software,Math.min(size,maxDimension));
+ };
+ const survey=new Survey(WORLD,env.uniforms,
+  (hosted||localDetail.size)&&!navigator.connection?.saveData?panel:null,t=>renderer.initTexture(t));
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let nose=false;
  let arm=1,treeX=Infinity,treeY=Infinity,horizonRange=0;
@@ -238,7 +255,7 @@ async function boot(){
  on('go',play);on('free',()=>state==='ready'?start(true):menu());
  on('stunt',()=>start(true,0,'stunt'));on('dash',()=>start(true,0,'dash'));on('pause',pause);
  on('light',lighting);on('weather',weather);on('quality',()=>{high=!high;quality()});
- WORLD.areas.forEach((label,i)=>{let b=document.createElement('button');b.textContent=(i+1)+'   '+label;
+ WORLD.areas.forEach((label,i)=>{let b=document.createElement('button');b.textContent=(i===financial?0:i+1)+'   '+label;
   b.onclick=()=>{$('modal').close();start(true,i)};$('areas').appendChild(b)});
  window.addEventListener('blur',()=>{if(state==='play')pause();keys.clear()});
  let keyboardNavigation=false;
@@ -257,6 +274,7 @@ async function boot(){
   else if(k==='KeyB')start(true,0,'dash');
   else if(k==='KeyN'&&state==='play'){nose=!nose;arm=1;reflections.invalidate();flash(nose?'Nose view':'Chase view')}
   else if(k==='KeyF')start(state==='ready'||!pilot.free||!!games.mode);
+  else if(k==='Digit0')start(true,financial);
   else if(/^Digit[1-9]$/.test(k))start(true,+k[5]-1);
   else if(k==='KeyH'){hud=!hud;$('hud').hidden=state!=='play'||!hud}
   else if(k==='KeyV'){counter=!counter;$('perf').hidden=!counter}
@@ -361,6 +379,8 @@ async function boot(){
   const pending=streets.busy;streets.process(false,dt);env.transition.x=streets.visibleRadius;
   if(pending&&!streets.busy)renderer.shadowMap.needsUpdate=true;
   drive(pilot.pos,now,high);
+  furnishings(pilot.pos,now,high);
+  trains(pilot.pos,now,high);
   reflections.draw(cam,high,climate.elapsed);
   renderer.render(scene,cam);
  }
@@ -374,6 +394,9 @@ async function boot(){
   if(!document.hidden){
    // Cap an idle, animated title at 30 Hz. Keep input, the active
    // flight and streaming responsive even on a high refresh monitor.
+   const wasBusy=survey.busy;
+   const updatingMap=survey.step(pilot.pos,pilot.yaw,pilot.speed,dt,high);
+   if(software?wasBusy&&!survey.busy:updatingMap)renderOnce=true;
    const animate=state==='ready'&&!software&&!reduced&&ms-lastDraw>=32;
    // Software rasterizers can take seconds to draw a city frame. Fill
    // the resting menu's queue without drawing each partially built layer.
@@ -403,7 +426,7 @@ async function boot(){
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
+ if(location.hash==='#test')window.pto={survey,furnishings,trains,pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
  requestAnimationFrame(frame);
 }
 on('retry',()=>location.reload());

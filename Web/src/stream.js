@@ -10,7 +10,7 @@ depth.onBeforeCompile=shader=>{
  shader.vertexShader='attribute vec3 info;\n'+shader.vertexShader.replace('#include <project_vertex>',`
   #include <project_vertex>
   float surface=mod(info.x,10.);
-  if(surface>2.5&&surface<6.5)gl_Position=vec4(2.,2.,2.,1.);
+  if((surface>2.5&&surface<6.5)||surface>8.5)gl_Position=vec4(2.,2.,2.,1.);
  `);
 };
 function mesh(data,mat){

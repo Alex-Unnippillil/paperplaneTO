@@ -17,6 +17,10 @@ The [City of Toronto 3D Massing release](https://open.toronto.ca/dataset/3d-mass
 
 The intermediate city file contains 484,054 outlines. One building can have several outlines, including nested sections. The game packer removes 10 outlines where it substitutes detailed landmarks, 7 misplaced maritime structures and 358 duplicate extrusions. It compares rings after snapping and normalizing winding and vertex order. This leaves 483,679 building sections. Each wall extends below the lowest footprint vertex. Each roof clears the highest sampled corner by at least half a metre. The 3,221,737 input shapefile records include repeated projections, partial surfaces and triangles, so none of these counts measures the number of distinct buildings.
 
+### Downtown surface models in the browser
+
+The WebGL renderer substitutes 35 additional City Planning multipatch models for 274 ordinary sections. The 116,734 triangles preserve inclined walls, columns, setbacks and roof slopes. These models reuse the permanent mesh buffers and harbour reflection pass. A compact index suppresses the overlapping sections, including 53 local podiums. Conservative collision outlines stay in place. The new entrance glazing, columns on shop fronts, door handles and awning colours are shader details.
+
 ### Geometry and scale
 
 - The source archive names mention WGS84, but their embedded horizontal CRS is EPSG 3857. The importer converts coordinates to WGS 84 / UTM zone 17N, EPSG 32617. It subtracts the projected position of 43.642566° N, 79.387057° W. The output uses metres east and grid north of this origin, matching [the terrain grid](Ground.md).
@@ -51,6 +55,7 @@ The first stage uses a Python installation with GDAL and the OpenFileGDB driver.
 /usr/bin/python3 Tools/read_multipatch.py work/massing/multi/3DMassingMultipatch_2026_WGS84.gdb work/massing/stage
 python -m pip install numpy==2.3.5 shapely==2.2.0 pyproj==3.8.0 mapbox-earcut==2.1.0
 python Tools/buildings.py work/massing/shp work/massing/stage work
+python Tools/structure_data.py work/massing/stage Web/src/structure-data.js
 ```
 
 For a quick comparison, check the intermediate files against the following SHA-256 values. Different GDAL, PROJ and GEOS versions can change vertex order or numerical rounding.

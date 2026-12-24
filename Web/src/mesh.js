@@ -1,3 +1,5 @@
+import {sidewalks} from './sidewalks.js';
+import {towerLayer} from './structures.js';
 import {permanent} from './layers.js';
 import {facadeSeed} from './materials.js';
 
@@ -14,6 +16,7 @@ export function meshData(atlas,ids,resident){
 export function* meshSteps(atlas,ids,resident){
  const positions=[],info=[],indices=[],shared=new Map();
  const layer=resident?0:10;
+ const detailed=towerLayer(atlas);
  function vert(x,y,z,type,seed=0,u=0){
   positions.push(x,y,z);info.push(type+layer,seed,u);
  }
@@ -25,17 +28,24 @@ export function* meshSteps(atlas,ids,resident){
    const {type,value,p,n,tri,cx,cy,roof,base}=f;
    if(!resident && permanent(type,value,tile.x,tile.y))continue;
    const a=positions.length/3;
+   // For walls, store the quarter-metre ground datum before the fractional
+   // material id. Unpack it in the vertex shader, before interpolation.
+   if(type===1&&detailed?.emit(f,positions,info,indices)){
+    const level=Math.round((roof-value)*4);
+    for(let j=3*a;j<info.length;j+=3)if(info[j]===1)info[j+1]+=level;
+    continue;
+   }
    if(type===1){
     const hash=Math.abs(Math.sin(cx*.034+cy*.045)*7919)%1;
-    const seed=facadeSeed(cx,cy,value,hash);
+    const seed=facadeSeed(cx,cy,value,hash),wall=Math.round((roof-value)*4)+seed;
     for(let i=0;i<n;i++)vert(p[2*i],p[2*i+1],roof,2,seed);
     for(const index of tri)indices.push(a+index);
     for(let j=0;j<n;j++){
      const x=p[j*2],y=p[j*2+1],x2=p[(j*2+2)%p.length],y2=p[(j*2+3)%p.length];
      const len=Math.hypot(x2-x,y2-y);if(len<.01)continue;
      const k=positions.length/3;
-     vert(x,y,base,1,seed,0);vert(x2,y2,base,1,seed,len);
-     vert(x2,y2,roof,1,seed,len);vert(x,y,roof,1,seed,0);
+     vert(x,y,base,1,wall,0);vert(x2,y2,base,1,wall,len);
+     vert(x2,y2,roof,1,wall,len);vert(x,y,roof,1,wall,0);
      indices.push(k,k+1,k+2,k,k+2,k+3);
     }
    }else if(type===2){
@@ -115,6 +125,7 @@ export function* meshSteps(atlas,ids,resident){
       }
      }
     }
+    if(type===5&&!dock)sidewalks(atlas,positions,info,indices,vert,a,value,length);
    }
   }
  }

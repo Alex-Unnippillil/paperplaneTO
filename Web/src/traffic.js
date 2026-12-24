@@ -12,7 +12,7 @@ export const roadShader=`
   float aa=max(.035,fwidth(lateral)), ab=max(.05,fwidth(kind.z));
   float detail=1.-smoothstep(.27,1.37,max(aa,ab));
   vec3 asphalt=freeway?vec3(.108,.116,.124):vec3(.074,.082,.09);
-  diffuseColor.rgb=mix(ortho(vWorld.xy),asphalt,.81);
+  diffuseColor.rgb=mix(aerialColor,asphalt,mix(.80,.95,detail));
   // Approximate pools of lamplight on the road. Use the same station
   // spacing as the poles without a per-lamp light or shadow-map pass.
   if(night>.01&&!freeway&&road>10.){

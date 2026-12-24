@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {readFileSync as read, writeFileSync as write, mkdirSync, rmSync, copyFileSync} from 'node:fs';
 import sharp from 'sharp';
+import {surveyCells,tileName} from './src/survey-grid.js';
 import {bake} from './bake.mjs';
 
 // Build only the playable site. Never stage .git, build tools or local saves.
@@ -34,7 +35,11 @@ export async function stage(base,archive,assets){
   }else if(name==='Horizon.bin')put(name,source);
   else put(name,deflateSync(source,{level:9}),true);
  }
- const total=Object.entries(manifest).reduce((n,[name,file])=>n+(name.endsWith('.jpg')?0:file.bytes),0);
+ for(const [i,j] of surveyCells(JSON.parse(read(base+'/Route.json')))){
+  const name=tileName(i,j);
+  put(name,read(base+'/Detail/'+name));
+ }
+ const total=assets.reduce((n,name)=>n+manifest[name.replace('.jpg','.webp')].bytes,0);
  console.log('Initial map payload',total,'bytes. Full photographs are optional upgrades.');
  return manifest;
 }

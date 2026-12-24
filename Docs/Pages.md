@@ -23,6 +23,7 @@ Open [the preview](http://127.0.0.1:8000/). The output directory is generated fr
 - Test a jump to Scarborough Centre with 9 and a quick return to Harbourfront with 1. Verify ground coverage during the transition. Small objects fade in as cells finish.
 - In the browser network panel, test a blocked high-resolution JPEG. Existing aerial images should remain in place. A repeatedly failed required map download should show a retry button.
 - Press B and fly straight through the first star. Pause and resume. Restart with R, then switch to G. Alternate Z and X for two rolls and press C for a loop. Check that the multiplier increases. Hold Shift to brake. N toggles the camera.
+- Press 0 for the Financial District. Use Q to compare graphics presets and R to restart. Watch for crosswalks, lit signals, street trees and lobby glazing. Block a Survey WebP request and check that the base map still renders. Jump to a distant district while a tile is in flight.
 - Check both touch and mouse input. Use V during flight to display the frame counter. Measure hardware frame times separately from download speed.
 
 ## Check water coverage in WebGL
@@ -55,4 +56,6 @@ The build writes a compact archive containing the local street geometry and all 
 
 Up to four map requests run together. Geometry workers can start when the terrain and skyline arrive. The optional original photographs load one at a time in High after the local detail queue settles. Performance mode skips new large photograph requests. Switching back to Performance retains photographs that have already loaded.
 
-The separate offline `Play.html` reads the original files in `Content/City`. For a single-file offline copy, run `npm run build -- --offline` and open `Releases/PaperplaneTO.html` from the repository root.
+The 73 extra WebP files add about 64.2 MB to the complete site. They are outside the launch set. The first frame uses the base map. The renderer requests at most two nearby tiles concurrently, uploads at most one per frame and blends adjacent images over the base. It releases old textures and decoded bitmaps on eviction. High retains up to nine full tiles. Performance retains up to four at half width and height. Both use the same files on the wire. Browsers indicating a data saver preference skip this extra layer.
+
+The separate offline `Play.html` reads the original files in `Content/City`, including `Detail` when present. The single-file offline build omits the optional tiles to keep the page smaller. For a single-file offline copy, run `npm run build -- --offline` and open `Releases/PaperplaneTO.html` from the repository root.

@@ -1,5 +1,7 @@
+import {walkShader} from './sidewalks.js';
 import * as T from 'three';
 
+import {surveyShader,surveyUniforms} from './survey.js';
 import {facade} from './architecture.js';
 import {roadShader} from './traffic.js';
 import {lakeZ} from './harbor.js';
@@ -14,7 +16,7 @@ float fb(vec2 p){
  return mix(mix(rnd(a),rnd(a+vec2(1,0)),b.x),mix(rnd(a+vec2(0,1)),rnd(a+1.),b.x),b.y);
 }
 `;
-const pt='varying vec3 vWorld; varying vec3 kind;';
+const pt='varying vec3 vWorld; varying vec3 kind; varying float streetHeight;';
 const fx=`
 uniform vec3 lightDir;
 uniform vec3 skyCol;
@@ -39,10 +41,9 @@ vec3 photo(sampler2D source,int slot,vec2 uv,vec2 dx,vec2 dy) {
   if(photoSlot==slot)color=mix(color,textureGrad(nextPhoto,uv,dx,dy).rgb,photoMix);
   return color;
 }
-vec3 ortho(vec2 xy) {
+vec3 baseOrtho(vec2 xy,vec2 dx,vec2 dy) {
   // Take explicit gradients before branching so the seam bands retain
   // anisotropic filtering. Most pixels require just one photograph.
-  vec2 dx=dFdx(xy),dy=dFdy(xy);
   vec2 ds=dtBounds.zw-dtBounds.xy,rs=areaBounds.zw-areaBounds.xy,fs=photoBounds.zw-photoBounds.xy;
   vec2 local=(xy-dtBounds.xy)/ds;
   float d=min(min(local.x,local.y),min(1.-local.x,1.-local.y));
@@ -56,7 +57,7 @@ vec3 ortho(vec2 xy) {
   if(d>0.)base=mix(base,photo(aerial,1,local,dx/ds,dy/ds),smoothstep(0.,.052,d));
   return mix(base,island,smoothstep(.002,.049,margin));
 }
-`;
+`+surveyShader;
 const frag=`
 vec3 veye=normalize(cameraPosition-vWorld);
 float dRange=length(vWorld-cameraPosition);
@@ -70,11 +71,17 @@ if(K>10.){
   float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   if(noise<weight)discard;
 }
+// Sample once for all receiving surfaces. Compute gradients outside the
+// material branch, including on pixels bordering a roof or a road.
+vec2 dxMap=dFdx(vWorld.xy),dyMap=dFdy(vWorld.xy);
+vec3 aerialColor=vec3(0.);
+if(K>1.5&&K<6.5&&abs(K-5.)>.5)aerialColor=ortho(vWorld.xy,dxMap,dyMap);
 if(K<1.5){
+  seed=floor(seed*16384.+.5)/16384.;
   ${facade}
 } else if(K<2.5){
   vec3 membrane=mix(vec3(.105,.119,.135),vec3(.37,.355,.33),seed);
-  diffuseColor.rgb=mix(membrane,ortho(vWorld.xy),.54);
+  diffuseColor.rgb=mix(membrane,aerialColor,.54);
   // Rain-darkened seams in membrane roofs, antialiased in world metres.
   vec2 panel=vWorld.xy/vec2(3.6,6.)+seed*27.;
   vec2 width=max(fwidth(panel),vec2(.006));
@@ -101,15 +108,42 @@ if(K<1.5){
    diffuseColor.rgb=mix(diffuseColor.rgb,metal,mask*(1.-smoothstep(-aa,aa,rim)));
   }
 } else if(K<3.5){
-  vec3 ground=ortho(vWorld.xy);
-  float micro=dRange<410.?(fb(vWorld.xy*1.2)-.5)*(1.-smoothstep(65.,410.,dRange)):0.;
-  diffuseColor.rgb=ground*vec3(.99,1.05,1.01)*(1.+.16*micro)+vec3(.009,.012,.01);
+  vec3 ground=aerialColor;
+  vec2 footprint=fwidth(vWorld.xy);
+  float px=max(footprint.x,footprint.y);
+  float luma=dot(ground,vec3(.2126,.7152,.0722));
+  ground=max(vec3(.007),mix(vec3(luma),ground,1.12)*1.07-.009);
+  float detail=1.-smoothstep(.25,1.25,px);
+  if(detail>0.){
+   float grain=(fb(vWorld.xy*1.2)-.5)*.17;
+   grain+=(fb(vWorld.xy*9.3)-.5)*.23*(1.-smoothstep(.025,.16,px));
+   ground*=1.+detail*grain;
+   // Oblique roofs in the ortho spill onto the courtyards between office
+   // blocks. Resolve exposed ground into paving on the Financial District
+   // grid near street level. Retain grass, shade variation and tree beds.
+   vec2 block=mat2(.954,-.3,.3,.954)*(vWorld.xy-vec2(480.,659.));
+   float plaza=1.-smoothstep(0.,46.,max(abs(block.x)-184.,abs(block.y)-222.));
+   plaza*=(1.-smoothstep(58.,168.,dRange))*(1.-smoothstep(.012,.06,ground.g-max(ground.r,ground.b)));
+   if(plaza>.001){
+    vec2 slab=block/vec2(1.48,.74);
+    vec2 gap=min(fract(slab),1.-fract(slab));
+    vec2 aa=max(vec2(.008),(abs(dxMap)+abs(dyMap))/vec2(1.48,.74));
+    vec2 joint=(1.-smoothstep(vec2(0.),aa+.008,gap))*min(vec2(1.),.046/aa);
+    float bevel=1.-max(joint.x,joint.y)*.37;
+    float band=mod(floor(slab.x),6.)==0.?.74:1.;
+    vec3 stone=mix(vec3(.202,.183,.164),vec3(.297,.288,.273),rnd(floor(slab)));
+    ground=mix(ground,stone*band*bevel*(1.+grain),.87*plaza);
+   }
+  }
+  diffuseColor.rgb=ground*vec3(.99,1.035,1.01)+vec3(.004,.005,.004);
 } else if(K<4.5){
-  diffuseColor.rgb=mix(ortho(vWorld.xy),vec3(.075,.177,.056),.4);
+  diffuseColor.rgb=mix(aerialColor,vec3(.075,.177,.056),.4);
 } else if(K<5.5){
   diffuseColor.rgb=vec3(.028,.106,.15);
 } else if(K<6.5){
   ${roadShader}
+} else if(K>8.5){
+  ${walkShader}
 } else {
   diffuseColor.rgb=K<7.5?vec3(.37,.287,.19):vec3(.133,.113,.087);
 }
@@ -120,7 +154,7 @@ export function environment(scene,render,route,tile,city,islands){
  Object.assign(sun.shadow.camera,{near:10,far:4800,left:-1350,right:1350,top:1350,bottom:-1350});sun.shadow.camera.updateProjectionMatrix();
  sun.shadow.normalBias=.79;sun.shadow.bias=-.00014;
  fill.position.set(0,0,1);scene.add(sun,sun.target,fill);
- const uniforms={lightDir:{value:new V()},skyCol:{value:new T.Color()},hazeCol:{value:new T.Color()},night:{value:0},clock:{value:0},
+ const uniforms={...surveyUniforms(),lightDir:{value:new V()},skyCol:{value:new T.Color()},hazeCol:{value:new T.Color()},night:{value:0},clock:{value:0},
   rain:{value:0},wind:{value:0},wet:{value:0},cloud:{value:0},visibility:{value:.000226},
   reflectionMap:{value:null},reflectionMatrix:{value:new T.Matrix4()},reflecting:{value:0},
   nextPhoto:{value:null},photoSlot:{value:0},photoMix:{value:0},
@@ -128,7 +162,7 @@ export function environment(scene,render,route,tile,city,islands){
  const material=new T.MeshLambertMaterial({side:T.DoubleSide});
  material.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,uniforms);
-   sh.vertexShader=('attribute vec3 info; '+pt+'\n'+sh.vertexShader).replace('#include <begin_vertex>','#include <begin_vertex>\n vWorld=position;kind=info;');
+   sh.vertexShader=('attribute vec3 info; '+pt+'\n'+sh.vertexShader).replace('#include <begin_vertex>','#include <begin_vertex>\n vWorld=position;kind=info; streetHeight=position.z-floor(info.y)*.25; if(info.x==1.||info.x==11.)kind.y=fract(info.y);');
    // Use radial haze so that changing the view direction cannot expose
    // tiles that were culled at the edge of the forecast visibility.
    sh.vertexShader=sh.vertexShader.replace('#include <fog_vertex>',`
@@ -137,7 +171,7 @@ export function environment(scene,render,route,tile,city,islands){
     #endif`);
    sh.fragmentShader=(fx+sh.fragmentShader).replace('#include <color_fragment>',frag)
     .replace('#include <opaque_fragment>',`if(K<1.5)outgoingLight+=diffuseColor.rgb*.095+luminous;
-    if(wet>.002&&dRange<2200.&&K>1.5&&K<7.5&&abs(K-4.)>.5&&abs(K-5.)>.5){
+    if(wet>.002&&dRange<2200.&&K>1.5&&(K<7.5||K>8.5)&&abs(K-4.)>.5&&abs(K-5.)>.5){
      float patchiness=.37+.63*smoothstep(.19,.74,fb(vWorld.xy*.081));
      float film=wet*patchiness*(1.-smoothstep(370.,2200.,dRange));
      float grazing=pow(1.-abs(veye.z),3.);

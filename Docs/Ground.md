@@ -14,7 +14,7 @@ The flight origin is latitude 43.642566° N, longitude 79.387057° W. Plan coord
 | [Green Spaces](https://open.toronto.ca/dataset/green-spaces/) | Greenspace outlines excluding building grounds and civic squares | December 2026 distribution |
 | [Toronto Centreline](https://open.toronto.ca/dataset/toronto-centreline-tcl/) | Existing road, lane and expressway alignments | December 2026 distribution |
 | [Topographic Mapping – Railway](https://open.toronto.ca/dataset/topographic-mapping-railway/) | Surface tracks including streetcars | November 2026 distribution |
-| [City orthophotos](https://gis.toronto.ca/arcgis/rest/services/basemap/cot_ortho/MapServer) | Toronto Islands marina checks and short dock centre lines | Level 18, accessed in December 2026 |
+| [City orthophotos](https://gis.toronto.ca/arcgis/rest/services/basemap/cot_ortho/MapServer) | Marina checks, short dock centre lines and the browser’s detailed ground imagery | Level 18 for marinas and UTM exports for ground tiles, December 2026 |
 | [OurAirports](https://ourairports.com/data/) | CYTZ active runway centreline endpoints and widths, public domain | December 2026 download |
 
 File dates refer to publication snapshots. Individual surveys and features can be older. The City does not endorse this game. Never use this data for flight planning or navigation.
@@ -24,7 +24,15 @@ File dates refer to publication snapshots. Individual surveys and features can b
 - Ground relief uses 32 m samples. The original MTM 10 coordinates (EPSG 2952) are transformed into the same local UTM frame as the buildings. The reference for zero is 74.7 m CGVD2013, an approximate lake level. Negative or missing heights are clamped to zero. Narrow valleys, seawalls, terrain under structures and cliff edges can be smoothed or misplaced.
 - The land mask uses the mapped lake, inner harbour and several connected channels. The older municipal boundary can expand by up to 250 m near mapped coastal water to include newer waterfront features. The land footprint is about 636 km² and includes inland waterways as an overlay. Beyond city limits the game has no regional land model.
 - Shoreline simplification tolerance is 0.55 m, inland water 1.4 m, greenspace 1.25 m, roads 0.65 m and tracks 0.5 m. Surface polygons are clipped at grid lines with holes split before packing. Tiny fragments can disappear. Some source layers overlap.
-- Street widths are assigned from road classes. Rail and streetcar widths are approximate. Road, rail and runway lines have intermediate nodes spaced under 20 m so they can follow relief. Bridges, viaducts, tunnel grades, track switches, sidewalks and curb shapes are not individually modelled. Green-space polygons include recreation land, cemeteries and some utility corridors.
+- Street widths are assigned from road classes. Rail and streetcar widths are approximate. Road, rail and runway lines have intermediate nodes spaced under 20 m so they can follow relief. Bridges, viaducts, tunnel grades, and track switches are simplified. The browser generates sidewalks and dropped curbs from road widths. Green-space polygons include recreation land, cemeteries and some utility corridors.
+
+## Street and aerial detail in the browser
+
+The optional detail layer uses 73 squares, each 512 m across. Together they cover 19.14 km² of the map including water. The central group covers downtown, the inner harbour, the Island airport and ferry approaches. The other squares cover the starting areas for seven more district launches. Each request to the City’s orthophoto service uses a 528 m square in EPSG 32617. Its 2,112 × 2,112 export has 25 cm sample spacing and an 8 m filtering margin on each edge. Actual source resolution, date, shadows and offsets vary. Tall building images can lean over streets. Close to the ground the game blends in stone paving for exposed plazas in the Financial District.
+
+To regenerate missing WebP tiles, install the browser dependencies and run `node survey-bake.mjs` from `Web` with curl available. The script caches JPEG exports in `work/ortho` at the repository root and writes game files in `Content/City/Detail`. Keep the distributed tiles to reproduce the current release. Online imagery can change. The running game only reads packaged assets.
+
+The rail layer follows 531 lines in the packed railway survey around Union Station. Generate the compressed browser subset from `Web` with `node rail-test.mjs --bake`. Three trains travel along selected clear stretches. The models and movements are illustrative. Nearby streets use the same mapped road strips for curbs, trees, stops, signal poles and traffic. Placement checks use the local render geometry to avoid most building and water overlaps. Street furniture is decorative.
 
 ## Toronto Islands marinas
 

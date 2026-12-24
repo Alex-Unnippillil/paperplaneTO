@@ -93,6 +93,71 @@ export const facade=`
   float occupied=step(.705,mix(row,lit,.36));
   luminous+=lamp*pane*roomFactor*(.77-.32*blinds)*mix(.065,occupied,fade)*max(night,rain*.17);
   diffuseColor.rgb=mix(frames,mirror,pane)*mix(.49,1.,smoothstep(0.,33.,vWorld.z));
+  // Narrow, street-height bays with a continuous threshold. Place lobby
+  // glazing on high rises and shopfronts on a subset of low-rise buildings.
+  // Use the window gradients from outside the branch at grazing angles.
+  if(streetHeight>.12&&streetHeight<4.93&&dRange<245.){
+   vec2 px=slope*moduleSize;
+   // Quantize once. A hash of an interpolated seed can amplify tiny
+   // floating-point errors into a different shop colour for each pixel.
+   float facadeId=floor(seed*1024.+.5);
+   float style=rnd(vec2(facadeId,17.));
+   float reach=(1.-smoothstep(112.,245.,dRange))*(1.-smoothstep(.25,.94,max(px.x,px.y)));
+   if(reach>.001&&(tower||style>.48)){
+    float h=streetHeight-.45;
+    float H=tower?4.1:3.46;
+    float mask=smoothstep(-.32,-.1,h)*(1.-smoothstep(H,H+.36,h))*reach;
+    float width=moduleSize.x*(tower&&!terrace?4.:3.);
+    float bay=floor(wall.x/width);
+    float id=rnd(vec2(bay+style*43.,facadeId));
+    float u=mod(wall.x,width)-width*.5;
+    float rim=width*.5-abs(u);
+    float x=abs(u),ax=max(.012,.5*px.x),ay=max(.012,.5*px.y);
+    // Paired entry leaves with a raised sill either side. Full-height
+    // columns use a light reveal and a dark return along the glass.
+    float door=1.-smoothstep(.92-ax,.92+ax,x);
+    float reveal=tower?.39:.255;
+    float inside=smoothstep(reveal-ax,reveal+ax,rim);
+    float sill=mix(tower?.18:.43,.07,door);
+    float top=H-(tower?.47:.67);
+    float paneMask=smoothstep(sill-ay,sill+ay,h)*(1.-smoothstep(top-ay,top+ay,h));
+    float mullion=min(x,min(abs(x-.92),abs(x-2.32)));
+    float fine=1.-smoothstep(.05,.31,max(px.x,px.y));
+    float rail=(1.-smoothstep(.026,.045+ax,mullion))*fine;
+    float transom=(1.-smoothstep(.026,.05+ay,abs(h-2.27)))*fine;
+    float clearPane=inside*paneMask*(1.-max(rail,transom));
+    vec3 stonework=tower?mix(frames,vec3(.42,.397,.35),.53):frames;
+    float bevel=smoothstep(.0,.13,rim)*(1.-smoothstep(reveal-.11,reveal,rim));
+    stonework*=.47+.56*bevel+.15*sign(u)*bevel;
+    vec3 surround=mix(stonework,vec3(.047,.051,.062),inside);
+    // Recessed, softly lit display niches shift behind the fixed glass.
+    float parallax=dot(veye.xy,vec2(-rn.y,rn.x))/max(.28,abs(dot(veye,rn)));
+    float niche=abs(fract((u-1.3*parallax)/2.8)-.5);
+    float panel=(1.-smoothstep(.23,.30+ax,niche))*smoothstep(.42,.62,h)*(1.-smoothstep(1.94,2.18,h));
+    vec3 sky=mix(hazeCol,skyCol,smoothstep(-.14,.72,ray.z));
+    vec3 glass=mix(tint*.49,sky,.065+.25*fres+.087*env);
+    glass*=.71+.25*id+.22*panel-.23*door;
+    vec3 finish=mix(surround,glass,clearPane);
+    float pull=(1.-smoothstep(.016,.025+ax,abs(x-.13)))*(1.-smoothstep(.24,.28+ay,abs(h-1.11)));
+    finish=mix(finish,vec3(.71,.65,.56),fine*pull);
+    // Sun-faded fabric valance on selected retail bays. Filter fine
+    // stripes into their mean colour before they shrink below a pixel.
+    if(!tower&&id>.29){
+     float c=smoothstep(top-.1-ay,top+ay,h)*(1.-smoothstep(H-.21-ay,H-.16+ay,h))*inside;
+     vec3 cloth=id>.74?vec3(.38,.034,.025):id>.52?vec3(.022,.128,.1):vec3(.029,.067,.13);
+     if(style>.68){
+      float stripe=1.-smoothstep(.077-ax,.077+ax,abs(mod(u,.4)-.2));
+      cloth=mix(cloth,vec3(.624,.568,.428),mix(.385,stripe,fine));
+     }
+     finish*=1.-.36*inside*smoothstep(top-.51,top,h);
+     finish=mix(finish,cloth*mix(.46,1.,smoothstep(top+.09,top+.18,h)),c);
+    }
+    vec3 glow=sky*(.034+.22*fres)*(.9-.6*cloud);
+    glow+=vec3(.96,.66,.379)*(.035+.22*panel)*night*(.32+.92*id);
+    luminous=mix(luminous,glow*clearPane,mask);
+    diffuseColor.rgb=mix(diffuseColor.rgb,finish,mask);
+   }
+  }
 `;
 
 // Coordinates measured in the December Toronto 3D Massing meshes. Split

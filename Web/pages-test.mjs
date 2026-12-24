@@ -5,6 +5,8 @@ import {readdirSync,readFileSync as read} from 'node:fs';
 import {output} from './pages.mjs';
 import {Atlas} from './src/world.js';
 import {meshData} from './src/mesh.js';
+import {towerData} from './src/structure-data.js';
+import {surveyCells,tileName,edgePixels} from './src/survey-grid.js';
 import sharp from 'sharp';
 
 const base=process.env.PTO_CITY||'../Content/City';
@@ -15,6 +17,8 @@ const ids=Array.from(html.split('<script>')[0].matchAll(/\sid="([^"]+)"/g),m=>m[
 assert.equal(new Set(ids).size,ids.length,'Duplicate UI id could shadow a control');
 for(const id of ['go','free','dash','stunt','weather','light','help','quality'])assert(ids.includes(id));
 assert.deepEqual(route,JSON.parse(read(base+'/Route.json')));
+route.towerData=towerData;
+const panels=new Set(surveyCells(route).map(([i,j])=>tileName(i,j)));
 assert.deepEqual(readdirSync(output).sort(),['.nojekyll','Content','NOTICE.md','index.html']);
 assert.deepEqual(readdirSync(output+'/Content'),['City']);
 assert.deepEqual(readdirSync(output+'/Content/City').sort(),Object.values(site).map(x=>x.url).sort());
@@ -27,9 +31,15 @@ for(const [name,entry] of Object.entries(site)){
  const bytes=read(output+'/Content/City/'+entry.url);
  assert.equal(bytes.length,entry.bytes);
  assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0,16),entry.rev);
+ if(panels.delete(name)){
+  const m=await sharp(bytes).metadata();
+  assert.deepEqual([m.width,m.height,m.format],[edgePixels,edgePixels,'webp']);
+  assert(bytes.equals(raw('Detail/'+name)));continue;
+ }
  if(!name.endsWith('.jpg'))initial+=bytes.length;
  buffers[name]=entry.packed?inflateSync(bytes):bytes;
 }
+assert.equal(panels.size,0);
 for(const name of files)previous+=raw(name).length;
 for(const name of files.slice(3)){
  assert(raw(name).equals(buffers[name]));

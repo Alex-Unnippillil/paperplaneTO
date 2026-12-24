@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {Glider,Atlas,distance,yawTo,clamp} from './src/world.js';
+import {addStreetPass,Glider,Atlas,distance,yawTo,clamp} from './src/world.js';
 const read=f=>new Uint8Array(fs.readFileSync(new URL('../Content/City/'+f,import.meta.url)));
 const r=JSON.parse(new TextDecoder().decode(read('Route.json'))),atlas=new Atlas(new Uint8Array(Buffer.concat([0,1,2].map(i=>read('Toronto.'+i+'.bin')))),read('Terrain.bin'),r);
 assert.equal(r.gates.length,14);assert.equal(r.spawns.length,9);assert.equal(atlas.tiles.size,731);
@@ -35,3 +35,12 @@ for(const id of atlas.tiles.keys())for(const b of atlas.read(id)){
  for(const i of b.tri)assert(i<b.n);
 }
 console.log('Tile validation',features);assert(features[1]>470000);
+
+// The street shortcut starts between towers, with time to look around.
+const localRoute=structuredClone(r),financial=addStreetPass(localRoute),low=new Glider(localRoute);
+low.reset(true,financial);
+assert.equal(low.speed,31);
+assert.equal(low.zone,9);
+for(let i=0;i<900;i++)assert.notEqual(low.update(1/90,0,0,false,atlas),'crash');
+assert.equal(low.crashes,0);
+assert(low.pos[1]>830);

@@ -219,11 +219,22 @@ export function cameraArm(atlas,start,end,right,previous,dt){
  }
  return Math.min(limit,ease(previous,1,6,dt));
 }
+// Browser shortcut 0 starts along a verified low-level corridor. Keep the
+// shared nine native launch sites and their numbering unchanged.
+export function addStreetPass(route){
+ const id=route.spawns.length;
+ route.areas.push('Financial District');
+ route.spawns.push([603,479,23]);
+ route.lowPass={id,yaw:-.304,speed:31};
+ return id;
+}
 export class Glider {
  constructor(route){this.route=route;this.reset()}
  reset(free=false,area=0){
   this.free=free;this.zone=area;this.elapsed=0;this.index=0;this.crashes=0;this.done=false;this.energy=1;this.checkpoint=null;
-  this.setAt(free?this.route.spawns[area]:this.route.start,free&&area!==0?0:null);
+  const pass=free&&area===this.route.lowPass?.id?this.route.lowPass:null;
+  this.setAt(free?this.route.spawns[area]:this.route.start,pass?.yaw??(free&&area!==0?0:null));
+  if(pass)this.speed=this.groundSpeed=pass.speed;
  }
  setAt(pos,heading=null){
   this.pos=[...pos];this.yaw=heading??yawTo(pos,this.route.gates[this.index]);

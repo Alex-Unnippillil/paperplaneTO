@@ -59,7 +59,7 @@ function reflected(uniforms,kind){
     #elif defined(LANDMARK)
      vec3 base=color;
     #else
-     vec3 base=mix(vec3(.045,.082,.12),vec3(.26,.32,.35),info.y);
+     vec3 base=mix(vec3(.045,.082,.12),vec3(.26,.32,.35),fract(info.y));
      if(info.x>6.)base=vec3(.12,.09,.07);
     #endif
     float sun=max(dot(lightDir,normal),0.)*(1.-rain);

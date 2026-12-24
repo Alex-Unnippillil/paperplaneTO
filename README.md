@@ -1,10 +1,10 @@
 # Paperplane TO
 
-Fly a folded paper glider from Toronto Harbour past the CN Tower. Race the waterfront, collect stars, fly aerobatics or launch from nine spots in free flight.
+Fly a folded paper glider from Toronto Harbour past the CN Tower. Race the waterfront, collect stars, fly aerobatics or launch from ten spots in free flight.
 
 **[Play in your browser](https://alex-unnippillil.github.io/paperplaneTO/)** · [Publishing guide](Docs/Pages.md) · **[Download the playable repository](https://github.com/Alex-Unnippillil/paperplaneTO/archive/refs/heads/main.zip)** · [Unreal Windows build instructions](Docs/Unreal.md) · [Map credits](NOTICE.md)
 
-## Browser edition · 0.5
+## Browser edition · 0.6
 
 [![Paperplane TO title screen with the CN Tower and Rogers Centre](Docs/FlightDeck.png)](https://alex-unnippillil.github.io/paperplaneTO/)
 
@@ -13,15 +13,27 @@ Fly a folded paper glider from Toronto Harbour past the CN Tower. Race the water
 | Mode | Start | Goal |
 | --- | --- | --- |
 | Waterfront run | Enter | Clear all 14 gates as fast as possible. Each one refills boost and saves a checkpoint. |
-| Free flight | F, 1–9 | Explore the skyline and switch districts. |
+| Free flight | F, 0–9 | Explore the skyline and switch districts. Press **0** for a low pass between Financial District towers. |
 | Skyline stunts | G | Score 4,000 points in 60 seconds. Alternate rolls and loops within five seconds to build a 5× multiplier. Finish a trick within 50 m of the ground for double points. |
 | Harbour dash | B | Collect 12 stars in 75 seconds. The arrow points to the nearest one. Collect them in any order for a full boost refill per star. |
 
 Rolls earn 100 points and loops earn 160 before bonuses. A collision costs three seconds and breaks a stunt combo. Harbour Dash puts you back at your last star. Each mode stores its own best result locally when your browser allows it. To try again press **R**. Press **M** to return to the title screen.
 
-The hosted build starts with 31.4 MB of map data, down from 64.0 MB. The progress bar tracks downloads and scene preparation. **High** blends in the original aerial photography one region at a time as it arrives. **Performance** starts with lighter images and skips the optional upgrades. Press **Q** to change presets. If a large photo is unavailable the existing layer stays visible.
+**Try the new low pass.** Press **0** at the title screen or choose **Controls → Financial District**. The glider starts about 18 m above the street. Look for signal heads at the crossing, the transit shelter on the left and the lobby windows. Hold **W** to climb as the road rises. **R** repeats the pass.
+
+The hosted build starts with 31.4 MB of map files plus the game page. After takeoff becomes available, 73 optional aerial tiles sharpen selected locations as you approach them. **High** shows up to nine nearby tiles at 25 cm per pixel and upgrades the regional photos. **Performance** uses up to four tiles at half resolution and skips the large regional downloads. Both modes keep the underlying map visible when a tile is missing. Press **Q** to switch.
 
 ## City details and performance
+
+| Financial District at street level | Approach from the harbour |
+| --- | --- |
+| [![Glass towers, sidewalk and transit shelter seen from the plane](Docs/FinancialDistrict.png)](Docs/FinancialDistrict.png) | [![The downtown skyline in daylight](Docs/HarbourApproach.png)](Docs/HarbourApproach.png) |
+
+Both captures show the browser game in daylight on High, with nearby detail tiles loaded.
+
+The browser uses the original 3D faces from 35 downtown building complexes in place of 274 simplified sections. Look for the changes in the stepped roofs, angled glazing and colonnades. Their collision shapes still use the original outlines. Some spaces under overhangs are closed to the glider.
+
+Around Union Station, three animated double-deck trains run along selected portions of the mapped rail network. Sidewalks follow the road geometry, with concrete joints and dropped curbs. Street trees, benches, bins, bus shelters and working signal lights are placed procedurally. The signal timing is independent of vehicle movement. Shops, lobby doors and plaza paving are visual approximations.
 
 Look down through the open roof at Rogers Centre to see the seats, aisles, diamond and striped outfield. Fly past the CN Tower for deck railings, observation windows and animated lift lighting. The curved City Hall wings have distinct inner glazing and ribbed outer walls. Six downtown tower groups have location-specific finishes. Building shaders add masonry joints, recessed windows, office blinds, shallow interior parallax and rooftop details. These finishes are artistic interpretations.
 
@@ -63,6 +75,7 @@ If you have a standalone copy of **PaperplaneTO.html**, open it directly. It alr
 | P or Esc | Pause and resume |
 | R / M | Restart / return to menu |
 | F | Switch between free flight and the course |
+| 0 | Fly at street level through the Financial District |
 | 1–9 | Start free flight in another district |
 | Y | Auto, Clear, Mist, Rain or Storm |
 | T | Change between late sun, daylight and dusk |
@@ -97,14 +110,14 @@ The game uses a local metric coordinate system centred near the CN Tower. One me
 
 - 731 one-kilometre tile positions contain 483,679 extruded building sections. Individual towers can contain several sections. The packer replaces approximate landmark outlines with 20,297 triangles from the City’s CN Tower, Rogers Centre and City Hall models.
 - Roof and podium geometry comes from 301 detailed high-rise models. Most low-rise buildings have simplified roofs. Window patterns and glass colours are generated. The window depth is a shader effect. There are no playable building interiors or street-level photogrammetry.
-- The City’s LiDAR terrain is resampled at 32 m. Detailed aerial coverage spans 6.2 × 5 km downtown. A new 8192 × 6400 layer covers 4.608 × 3.584 km around Billy Bishop Airport and the Islands. A lower-resolution layer covers the wider area. The aerial photography can show shadows, cars or displaced roofs from its capture date.
+- The City’s LiDAR terrain is resampled at 32 m. Detailed aerial coverage spans 6.2 × 5 km downtown. An 8192 × 6400 layer covers 4.608 × 3.584 km around Billy Bishop Airport and the Islands. A lower-resolution layer covers the wider area. The aerial photography can show shadows, cars or displaced roofs from its capture date.
 - Road widths, cliff edges and some collision shapes are approximate. The city boundary limits the coverage. This is a playable geographic model with known gaps in visual fidelity and no survey-grade accuracy guarantee.
 
 ## Reflections, weather and foliage
 
 In the browser, a second camera mirrored across lake level renders permanent buildings, landmark models, piers, shore walls and nearby tree silhouettes. Waves distort the projected image. Reflections weaken with distance and fog, and raindrops create expanding rings near the camera. The reflection pass uses simplified materials and omits the plane, gates and streamed low-rise buildings. Its long edge is capped at 896 pixels in High and 416 in Performance. The cap on refresh rate is 30 and 12 updates per simulated second respectively. Inland areas can skip the pass.
 
-The browser draws 102,043 instanced trees. Their branches and crowns respond to gusts, wet surfaces and low-angle light. The same cutouts and wind motion feed the shadow shader. In Unreal, the baked tree crowns use animated shading on static Nanite geometry. Lumen traces water reflections. See the [Unreal notes](Docs/Unreal.md) for the native budget and coverage limits.
+The browser has a base layer of 102,043 instanced trees. Their branches and crowns respond to gusts, wet surfaces and low-angle light. The same cutouts and wind motion feed the shadow shader. In Unreal, the baked tree crowns use animated shading on static Nanite geometry. Lumen traces water reflections. See the [Unreal notes](Docs/Unreal.md) for the native budget and coverage limits.
 
 ## Keeping the city in view
 
@@ -134,7 +147,7 @@ python -m http.server 8000 --bind 127.0.0.1
 
 The JavaScript and [portable C++ tests](Tests/NativeFlight.cpp) independently decode all the tiles and steer the glider through the circuit. Both passed all 14 gates with no collision on this map. The [continuity checks](Web/continuity.mjs) compare the permanent layer against the source tiles, test sloped sites, exercise the camera and wing probes, and verify the loading margins and district changes. The [weather tests](Web/weather-test.mjs) cover the repeating forecast, fog density, drying, rain visibility and the reflected camera at multiple heights and bank angles. The [streaming test](Tests/StreamPlan.cpp) checks queue reuse, coverage, rapid turns and resets. The C++ tests exercise shared game code outside Unreal. A Chromium smoke test covered loading, starting a flight, bank and boost, pause, jumping to Scarborough Bluffs, lighting changes and the finish screen.
 
-For a hosted build, run `npm run pages` from `Web`. The [Pages guide](Docs/Pages.md) covers the optional WebGL water test and explains local preview, the separate publishing branch and repeat deployments. [Download tests](Web/download-test.mjs) exercise retries and corrupt responses. [Collision tests](Web/collision-test.mjs) cover camera sweeps and tile boundaries.
+For a hosted build, run `npm run pages` from `Web`. The [Pages guide](Docs/Pages.md) covers the optional WebGL water test and explains local preview, the separate publishing branch and repeat deployments. [Download tests](Web/download-test.mjs) exercise retries and corrupt responses. [Collision tests](Web/collision-test.mjs) cover camera sweeps and tile boundaries. The browser suite also checks the [aerial tile cache](Web/survey-test.mjs), [downtown models](Web/structures-test.mjs), [rail corridor](Web/rail-test.mjs) and [street furniture](Web/furniture-test.mjs).
 
 ## Rebuild Toronto
 

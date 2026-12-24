@@ -68,7 +68,14 @@ console.log('Downtown test,',motorway,'performance-mode motorway vehicles,',init
 // strip must start on the same lane coordinate on both shoulders.
 const roadsOf=p=>({tiles:new Map([[0,{x:0,y:0}]]),alt:()=>1,read:()=>p.map(points=>({type:5,value:15,p:points}))});
 const bend=meshData(roadsOf([[0,0,0,16,3,32]]),[0],false);
-assert.equal(bend.index.length,12);
+assert.equal(bend.index.filter(i=>bend.info[3*i]===16).length,12);
+assert(bend.index.some(i=>bend.info[3*i]===19));
+assert.equal(bend.info[8*3],19);
+assert(Math.abs(bend.position[8*3]-7.5)<.4);
+assert(Math.abs(bend.info[8*3+2])<.001);
+assert(bend.position[9*3+2]<bend.position[13*3+2],'dropped curb ramp');
+assert(Math.abs(bend.position[13*3+2]-1.542)<.002);
+assert(bend.position.every(Number.isFinite));
 assert.deepEqual(bend.position.slice(3,6),bend.position.slice(12,15));
 assert.deepEqual(bend.position.slice(6,9),bend.position.slice(21,24));
 assert.equal(bend.info[5],bend.info[14]);
