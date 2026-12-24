@@ -6,7 +6,8 @@
     "build": "node build.mjs",
     "pages": "node build.mjs --pages && node pages-test.mjs",
     "deploy": "npm run pages && node publish.mjs",
-    "test": "node test.mjs && node continuity.mjs && node weather-test.mjs && node collision-test.mjs && node download-test.mjs"
+    "test:water": "node water-test.mjs",
+    "test": "node test.mjs && node continuity.mjs && node weather-test.mjs && node collision-test.mjs && node download-test.mjs && node architecture-test.mjs && node challenge-test.mjs && node traffic-test.mjs"
   },
   "dependencies": {
     "fflate": "0.8.4",

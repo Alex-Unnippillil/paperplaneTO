@@ -1,16 +1,33 @@
 # Paperplane TO
 
-Fly a folded paper glider from Toronto Harbour past the CN Tower. Beat your time through 14 orange gates or launch from nine spots across the city in free flight.
+Fly a folded paper glider from Toronto Harbour past the CN Tower. Race the waterfront, collect stars, fly aerobatics or launch from nine spots in free flight.
 
 **[Play in your browser](https://alex-unnippillil.github.io/paperplaneTO/)** · [Publishing guide](Docs/Pages.md) · **[Download the playable repository](https://github.com/Alex-Unnippillil/paperplaneTO/archive/refs/heads/main.zip)** · [Unreal Windows build instructions](Docs/Unreal.md) · [Map credits](NOTICE.md)
 
-## Browser launch · 0.4
+## Browser edition · 0.5
 
-[Open Paperplane TO](https://alex-unnippillil.github.io/paperplaneTO/) in a WebGL 2 browser. Press **Enter** to start the 14-gate course, **F** for free flight or **1–9** to jump to a district. The hosted game loads the Toronto data directly. To play without a network connection, use the [offline instructions](#play-offline-on-a-desktop).
+[![Paperplane TO title screen with the CN Tower and Rogers Centre](Docs/FlightDeck.png)](https://alex-unnippillil.github.io/paperplaneTO/)
+
+[Open Paperplane TO](https://alex-unnippillil.github.io/paperplaneTO/) in a WebGL 2 browser. Pick a mode on the title screen or use a shortcut. **Controls** opens the flight guide and district selector. The hosted game loads the Toronto data directly. To play without a network connection, use the [offline instructions](#play-offline-on-a-desktop).
+
+| Mode | Start | Goal |
+| --- | --- | --- |
+| Waterfront run | Enter | Clear all 14 gates as fast as possible. Each one refills boost and saves a checkpoint. |
+| Free flight | F, 1–9 | Explore the skyline and switch districts. |
+| Skyline stunts | G | Score 4,000 points in 60 seconds. Alternate rolls and loops within five seconds to build a 5× multiplier. Finish a trick within 50 m of the ground for double points. |
+| Harbour dash | B | Collect 12 stars in 75 seconds. The arrow points to the nearest one. Collect them in any order for a full boost refill per star. |
+
+Rolls earn 100 points and loops earn 160 before bonuses. A collision costs three seconds and breaks a stunt combo. Harbour Dash puts you back at your last star. Each mode stores its own best result locally when your browser allows it. To try again press **R**. Press **M** to return to the title screen.
 
 The hosted build starts with 31.4 MB of map data, down from 64.0 MB. The progress bar tracks downloads and scene preparation. **High** blends in the original aerial photography one region at a time as it arrives. **Performance** starts with lighter images and skips the optional upgrades. Press **Q** to change presets. If a large photo is unavailable the existing layer stays visible.
 
-Look for clearer glass, varied office lights, water reflections, roof seams and rain-darkened asphalt. The plane and gate details share draw calls. Background workers prepare geometry while you load, and the camera checks nearby building outlines without reprocessing whole map cells on every frame.
+## City details and performance
+
+Look down through the open roof at Rogers Centre to see the seats, aisles, diamond and striped outfield. Fly past the CN Tower for deck railings, observation windows and animated lift lighting. The curved City Hall wings have distinct inner glazing and ribbed outer walls. Six downtown tower groups have location-specific finishes. Building shaders add masonry joints, recessed windows, office blinds, shallow interior parallax and rooftop details. These finishes are artistic interpretations.
+
+Cars and red-and-white city buses follow the mapped road ribbons. Road paint, crossings, tire wear, curb edges and dusk lighting share the road shader. Traffic uses one instanced draw per visible type for cars, buses and lights. Street placement follows the packed map and nearby geometry is reused as the player crosses tile boundaries. Directions, bus routes, speeds and lane counts are simulated. Vehicles do not follow a live feed or simulate signals and right of way. Vehicles and lights are decorative and have no collision volume. The original simplified stadium collision volume still covers the open bowl.
+
+The sky and lake now share one screen-sized triangle. The shader reconstructs the water intersection per pixel, avoiding the large clipped lake polygons that could leave gaps on a turn. It filters wave detail according to projected size. Radial fog lets the renderer skip permanent city blocks once their contribution is below 1/512. The animated title is capped at 30 Hz and respects reduced motion. Active flight follows the browser refresh rate.
 
 ## Harbour weather
 
@@ -38,7 +55,11 @@ If you have a standalone copy of **PaperplaneTO.html**, open it directly. It alr
 | --- | --- |
 | W / S or ↑ / ↓ | Climb / dive |
 | A / D or ← / → | Bank and turn |
-| Space | Boost. Release to recharge |
+| Space / Shift | Boost / airbrake. Release boost to recharge |
+| Z / X | Left / right corkscrew. Each stunt uses one of the five boost segments |
+| C | Vertical loop. Leave enough clearance below the flight ceiling |
+| N | Toggle chase and nose cameras |
+| G / B | Skyline stunts / Harbour dash |
 | P or Esc | Pause and resume |
 | R / M | Restart / return to menu |
 | F | Switch between free flight and the course |
@@ -48,7 +69,7 @@ If you have a standalone copy of **PaperplaneTO.html**, open it directly. It alr
 | Q | Toggle high detail and performance mode |
 | V / H | Toggle the frame counter / flight instruments |
 
-Each gate refills your boost and sets a checkpoint. A collision adds three seconds and sends you back to the last checkpoint on the course. If your browser permits local storage, the game saves your best time on this device.
+On touchscreens, use the on-screen buttons to steer, boost, brake and perform tricks. The default chase view keeps the horizon steady during aerobatics. With reduced motion enabled the nose view also stays level during a roll.
 
 | 1–3 | 4–6 | 7–9 |
 | --- | --- | --- |
@@ -75,7 +96,7 @@ See [building, controls and profiling](Docs/Unreal.md) for prerequisites, expect
 The game uses a local metric coordinate system centred near the CN Tower. One metre in the map is 100 Unreal units. The city data spans about 636 km² of mapped land, including the islands. The glider is deliberately oversized for visibility and uses arcade flight physics.
 
 - 731 one-kilometre tile positions contain 483,679 extruded building sections. Individual towers can contain several sections. The packer replaces approximate landmark outlines with 20,297 triangles from the City’s CN Tower, Rogers Centre and City Hall models.
-- Roof and podium geometry comes from 301 detailed high-rise models. Most low-rise buildings have simplified roofs. Window patterns and glass colours are generated. The game has no building interiors, moving traffic or street-level photogrammetry.
+- Roof and podium geometry comes from 301 detailed high-rise models. Most low-rise buildings have simplified roofs. Window patterns and glass colours are generated. The window depth is a shader effect. There are no playable building interiors or street-level photogrammetry.
 - The City’s LiDAR terrain is resampled at 32 m. Detailed aerial coverage spans 6.2 × 5 km downtown. A new 8192 × 6400 layer covers 4.608 × 3.584 km around Billy Bishop Airport and the Islands. A lower-resolution layer covers the wider area. The aerial photography can show shadows, cars or displaced roofs from its capture date.
 - Road widths, cliff edges and some collision shapes are approximate. The city boundary limits the coverage. This is a playable geographic model with known gaps in visual fidelity and no survey-grade accuracy guarantee.
 
@@ -113,7 +134,7 @@ python -m http.server 8000 --bind 127.0.0.1
 
 The JavaScript and [portable C++ tests](Tests/NativeFlight.cpp) independently decode all the tiles and steer the glider through the circuit. Both passed all 14 gates with no collision on this map. The [continuity checks](Web/continuity.mjs) compare the permanent layer against the source tiles, test sloped sites, exercise the camera and wing probes, and verify the loading margins and district changes. The [weather tests](Web/weather-test.mjs) cover the repeating forecast, fog density, drying, rain visibility and the reflected camera at multiple heights and bank angles. The [streaming test](Tests/StreamPlan.cpp) checks queue reuse, coverage, rapid turns and resets. The C++ tests exercise shared game code outside Unreal. A Chromium smoke test covered loading, starting a flight, bank and boost, pause, jumping to Scarborough Bluffs, lighting changes and the finish screen.
 
-For a hosted build, run `npm run pages` from `Web`. The [Pages guide](Docs/Pages.md) explains local preview, the separate publishing branch and repeat deployments. [Download tests](Web/download-test.mjs) exercise retries and corrupt responses. [Collision tests](Web/collision-test.mjs) cover camera sweeps and tile boundaries.
+For a hosted build, run `npm run pages` from `Web`. The [Pages guide](Docs/Pages.md) covers the optional WebGL water test and explains local preview, the separate publishing branch and repeat deployments. [Download tests](Web/download-test.mjs) exercise retries and corrupt responses. [Collision tests](Web/collision-test.mjs) cover camera sweeps and tile boundaries.
 
 ## Rebuild Toronto
 

@@ -96,12 +96,12 @@ export async function horizon(atlas,scene,mat,progress,workerCode,grid){
   }while(!step.done);
   install(step.value);
  }
- return (x,y)=>{
+ return (x,y,range=13500)=>{
   for(const part of batches){
    const {center:c,radius:r}=part.geometry.boundingSphere;
    const d=(c.x-x)**2+(c.y-y)**2;
-   // Below 0.1% contrast at the outer boundary of the haze.
-   part.visible=d<(13500+r)**2;
+   // Include the whole bounding sphere, even in a steep bank.
+   part.visible=d<(range+r)**2;
    part.castShadow=d<(3400+r)**2;
   }
  };

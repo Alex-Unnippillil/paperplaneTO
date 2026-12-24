@@ -1,4 +1,5 @@
 import {permanent} from './layers.js';
+import {facadeSeed} from './materials.js';
 
 // Shared by the tile worker and the time-sliced fallback. The fixed
 // archive owns each long-range object outright. Local geometry never replaces
@@ -26,7 +27,7 @@ export function* meshSteps(atlas,ids,resident){
    const a=positions.length/3;
    if(type===1){
     const hash=Math.abs(Math.sin(cx*.034+cy*.045)*7919)%1;
-    const seed=value>46?.53+hash*.47:hash*.5;
+    const seed=facadeSeed(cx,cy,value,hash);
     for(let i=0;i<n;i++)vert(p[2*i],p[2*i+1],roof,2,seed);
     for(const index of tri)indices.push(a+index);
     for(let j=0;j<n;j++){
@@ -73,12 +74,39 @@ export function* meshSteps(atlas,ids,resident){
     // Runways, rail and lanes are sharper in the underlying orthophoto.
     const dock=type===5&&value<4;
     if(type===8||type===7||(!dock&&type===5&&value<8))continue;
+    // Pack the rounded length, class and lateral offset into info.y.
+    // info.z is distance from the start in metres. This avoids another
+    // attribute or a duplicate centreline download for traffic and paint.
+    const code=type===6?(value>10?30:24):value;
+    let length=0,arc=0,joinX,joinY;
+    if(!dock)for(let j=2;j<p.length;j+=2)length+=Math.hypot(p[j]-p[j-2],p[j+1]-p[j-1]);
+    const roadInfo=32*Math.round(length)+code;
     for(let j=2;j<p.length;j+=2){
      const x=p[j-2],y=p[j-1],x1=p[j],y1=p[j+1],dx=x1-x,dy=y1-y,l=Math.hypot(dx,dy);
      if(l<.1)continue;
      const u=dy/l*value*.5,v=-dx/l*value*.5,k=positions.length/3;
-     const corners=[[x+u,y+v],[x1+u,y1+v],[x1-u,y1-v],[x-u,y-v]];
-     for(const [e,r] of corners)vert(e,r,dock?.43:atlas.alt(e,r)+.36,dock?7:6,type===6?1:0);
+     // Share the end cross-section with the next strip at a curve.
+     // Limit the miter on sharp bends and short surveyed segments.
+     const a=dock?u:(joinX??u),b=dock?v:(joinY??v);
+     joinX=u;joinY=v;
+     if(!dock&&j+2<p.length){
+      const ex=p[j+2]-x1,ey=p[j+3]-y1,next=Math.hypot(ex,ey);
+      if(next>.1){
+       const denom=1+(dx*ex+dy*ey)/(l*next);
+       if(denom>.5){
+        const reach=Math.min(value*.28,Math.min(l,next)*.4);
+        const offset=Math.max(-reach,Math.min(reach,value*.5*(dx*ey-dy*ex)/(l*next*denom)));
+        joinX+=dx/l*offset;joinY+=dy/l*offset;
+       }
+      }
+     }
+     const corners=[[x+a,y+b],[x1+joinX,y1+joinY],[x1-joinX,y1-joinY],[x-a,y-b]];
+     for(let h=0;h<4;h++){
+      const [e,r]=corners[h];
+      if(dock)vert(e,r,.43,7);
+      else vert(e,r,atlas.alt(e,r)+.36+.006*(code-8),6,roadInfo+(h<2?.25:-.25),arc+(h===1||h===2?l:0));
+     }
+     arc+=l;
      indices.push(k,k+1,k+2,k,k+2,k+3);
      if(dock){
       for(const [e,r] of corners)vert(e,r,-.45,8);

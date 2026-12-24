@@ -1,22 +1,22 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#10263c"><meta name="description" content="Fly a paper airplane over Toronto. Chase 14 gates or explore the waterfront, downtown and the Islands in your browser."><link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 44 38' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 13 43 1 24 35 18 21Z' fill='%23ff6c36'/%3E%3Cpath d='M1 13 43 1 18 21Z' fill='%23ffd3b8'/%3E%3C/svg%3E"><title>Paperplane TO • Toronto</title><style>/*css*/</style></head>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#10263c"><meta name="description" content="Fly a paper airplane over Toronto. Fly the waterfront course, perform aerial stunts, collect stars or explore nine districts."><link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 44 38' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 13 43 1 24 35 18 21Z' fill='%23ff6c36'/%3E%3Cpath d='M1 13 43 1 18 21Z' fill='%23ffd3b8'/%3E%3C/svg%3E"><title>Paperplane TO • Toronto</title><style>/*css*/</style></head>
 <body>
 <canvas id="flight" aria-label="Paper plane flying above Toronto"></canvas>
 <div id="shade"></div>
-<header><div class="brand"><svg viewBox="0 0 44 38" width="40" aria-hidden="true"><path d="M1 13 43 1 24 35 18 21Z" fill="#ff6c36"/><path d="m18 21 25-20L12 17" fill="#fff"/><path d="m18 21 2 7-8 4V17Z" fill="#943315"/></svg>PAPERPLANE <b>TO</b></div><div id="topinfo">TORONTO &nbsp; / &nbsp; CANADA</div><button id="pause" aria-label="Pause flight" hidden><span class="bars"></span></button></header>
+<header><div class="brand"><svg viewBox="0 0 44 38" width="40" aria-hidden="true"><path d="M1 13 43 1 24 35 18 21Z" fill="#ff6c36"/><path d="m18 21 25-20L12 17" fill="#fff"/><path d="m18 21 2 7-8 4V17Z" fill="#943315"/></svg>PAPERPLANE <b>TO</b></div><div id="topinfo"></div><button id="pause" aria-label="Pause flight" hidden><span class="bars"></span></button></header>
 <div id="loader">
  <div class="approach">
   <div class="tag">TORONTO &nbsp; / &nbsp; CANADA</div>
   <svg class="silhouette" viewBox="0 0 640 168" role="img" aria-label="Paper plane flying over the Toronto skyline">
    <defs>
     <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#88bbd6"/><stop offset="1" stop-color="#f5bfa2"/></linearGradient>
-    <linearGradient id="light"><stop stop-color="#90b8cc" stop-opacity="0"/><stop offset=".3" stop-color="#accddf"/><stop offset=".72" stop-color="#ffb482"/><stop offset="1" stop-color="#ffbf8e" stop-opacity="0"/></linearGradient>
+    <linearGradient id="ridgeLight"><stop stop-color="#90b8cc" stop-opacity="0"/><stop offset=".3" stop-color="#accddf"/><stop offset=".72" stop-color="#ffb482"/><stop offset="1" stop-color="#ffbf8e" stop-opacity="0"/></linearGradient>
    </defs>
    <circle cx="412" cy="108" r="43" fill="#ffae7e" opacity=".13"/>
    <path fill="none" stroke="#aacfe4" stroke-opacity=".48" stroke-dasharray="3 6" d="M16 91C105 72 75 7 157 14S315 134 496 30"/>
    <g fill="url(#sky)" opacity=".23"><path d="M22 145v-9h27v-10h26v-23h26v23h14V89h15v48h18v-19h16v15h22v-27h19v24h50V91h19v27h32v-13h80v14h45V80h25v37h16v-8h17v23h24v-29h18v32h18v-10h11v14h37v6z"/></g>
-   <path fill="#10263a" stroke="url(#light)" stroke-width="1.6" stroke-linejoin="round" d="M4 145h64v-17h21v-12h13v21h27v-12h11V98h14v33h17v-13h9v11q41-45 85 0h11l6-53-9-5-1-8 10-3 2-33 2 33 10 3-1 8-9 5 6 61h9V94h12v43h8V82h17v41h9V96h14v22h9V70h5v-9h8v9h5v65h9V94h24v46h19v-13h13V98h13v36h16v-21h17v24h11v-15h15v17h33v6h83"/>
+   <path fill="#10263a" stroke="url(#ridgeLight)" stroke-width="1.6" stroke-linejoin="round" d="M4 145h64v-17h21v-12h13v21h27v-12h11V98h14v33h17v-13h9v11q41-45 85 0h11l6-53-9-5-1-8 10-3 2-33 2 33 10 3-1 8-9 5 6 61h9V94h12v43h8V82h17v41h9V96h14v22h9V70h5v-9h8v9h5v65h9V94h24v46h19v-13h13V98h13v36h16v-21h17v24h11v-15h15v17h33v6h83"/>
    <path stroke="#ffb88e" d="M284 17v39m-12 9h24m-16 8h10m-62 45v15m-32-7q32-29 62 0m118-40v25m7-23v17m-55 5v15"/>
-   <path d="M5 145H634m-458 8h139m22 2h104m-270 3h54m46 0h86m42 4h36" stroke="url(#light)" stroke-opacity=".5"/>
+   <path d="M5 145H634m-458 8h139m22 2h104m-270 3h54m46 0h86m42 4h36" stroke="url(#ridgeLight)" stroke-opacity=".5"/>
    <g transform="translate(484 14) rotate(-10)"><path d="M0 13 47 0 24 36 18 21Z" fill="#ff7540"/><path d="M0 13 47 0 18 21Z" fill="#ffe8ce"/><path d="M18 21 47 0 14 27Z" fill="#a34327"/></g>
   </svg>
   <div class="progress-info"><strong id="status" role="status">Preparing the skyline</strong><span id="percent">0%</span></div>
@@ -27,21 +27,56 @@
   <noscript>Enable JavaScript to fly in Toronto.</noscript>
  </div>
 </div>
-<main id="menu" hidden><div class="tag" id="tag">01 &nbsp; / &nbsp; THE WATERFRONT</div>
-<h1 id="title">Toronto<br><em>by air.</em></h1><p id="intro">Thread the skyline through 14 gates,<br>or take the long way home.</p>
-<div class="options"><button class="primary" id="go">Fly the course <span class="north"></span></button><button id="free">Free flight</button></div>
-<div id="record"></div></main>
-<div id="controls" hidden><div><kbd>W</kbd> <kbd>S</kbd> pitch &nbsp; <kbd>A</kbd> <kbd>D</kbd> bank &nbsp; <kbd>Space</kbd> boost</div><div><kbd>1–9</kbd> districts &nbsp; <kbd>P</kbd> pause</div></div>
-<nav id="tools" hidden><button id="light" title="Time of day (T)">Late sun</button><button id="weather" title="Weather (Y)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" aria-hidden="true"><path d="M6 15a4.5 4.5 0 0 1-.6-9A6.2 6.2 0 0 1 17 8a3.5 3.5 0 1 1 1 7Z"/><path d="m8 18-1 2m6-2-1 3m6-3-1 2"/></svg><span id="conditions">Auto</span></button><button id="quality">High</button><button id="help">Controls</button></nav>
+<main id="menu" hidden>
+ <div id="tag" class="tag" hidden></div>
+ <h1 id="title" aria-label="Toronto by air">Toronto
+  <svg viewBox="0 0 270 90" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+   <g stroke-width="6" transform="translate(0 3) skewX(-10)">
+    <path d="M11 54C29 27 40 3 33 5S12 37 14 54C23 37 42 22 40 33S32 55 23 53C18 49 40 51 53 34M54 30C49 43 45 64 70 33L75 27C66 45 52 83 40 76C30 67 70 47 83 38"/>
+    <path d="M139 27C138 16 114 25 110 46C111 62 134 36 141 22C125 62 144 49 162 25C145 61 170 45 181 28M166 13l3-4M179 37L186 20L178 48C186 31 199 16 201 22C197 34 204 34 216 28M222 44l1-2"/>
+   </g>
+   <path d="M91 73Q167 54 261 60Q183 59 115 75" stroke-width="2" fill="currentColor"/>
+  </svg>
+ </h1>
+ <h1 id="result" hidden></h1>
+ <p id="intro" hidden></p>
+ <div class="options">
+  <button class="primary" id="go"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z" fill="currentColor"/></svg><span>Waterfront run</span><kbd>Enter</kbd></button>
+  <button id="free"><svg viewBox="0 0 24 24"><path d="M2 10 22 2 15 22 11 13 2 10ZM11 13 22 2"/></svg><span>Free flight</span><kbd>F</kbd></button>
+  <button id="stunt"><svg viewBox="0 0 24 24"><path d="M2 17C21 17 20 4 12 4 2 4 11 20 22 16m-4-3 4 3-3 4"/></svg><span>Skyline stunts</span><kbd>G</kbd></button>
+  <button id="dash"><svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 1.3 7-6.3-3.4-6.3 3.4 1.3-7-5-5 7-1Z"/></svg><span>Harbour dash</span><kbd>B</kbd></button>
+ </div>
+ <div id="record" role="status"></div>
+</main>
+<nav id="tools" hidden>
+ <button id="light" title="Time of day (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2.2 2.2m11.6 11.6L20 20M4 20l2.2-2.2M17.8 6.2 20 4"/></svg><span>Late sun</span></button>
+ <button id="weather" title="Weather (Y)"><svg viewBox="0 0 24 24"><path d="M6 15a4.5 4.5 0 0 1-.6-9A6.2 6.2 0 0 1 17 8a3.5 3.5 0 1 1 1 7Z"/><path d="m8 18-1 2m6-2-1 3m6-3-1 2"/></svg><span id="conditions">Auto</span></button>
+ <button id="quality" title="Graphics quality (Q)"><svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span>High</span></button>
+ <button id="help" title="Flight controls and districts"><svg viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8"/></svg><span>Controls</span></button>
+</nav>
 <div id="hud" hidden>
 <div id="direction"><span id="arrow"></span> <span id="distance"></span></div>
 <div id="telemetry"><div><small>GROUND SPEED</small><strong id="speed">0</strong> km/h</div><div><small>ABOVE GROUND</small><strong id="alt">0</strong> m</div></div>
 <div id="timer"></div><div id="boost"><small>BOOST</small><i><b></b></i></div>
-<div id="compass"></div><div id="perf"></div>
+<div id="challenge" hidden></div><div id="compass"></div><div id="perf"></div>
 </div>
 <div id="toast" hidden></div>
-<div id="touch" hidden><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button><button data-key="Space">↯</button><button data-key="KeyW">▲</button><button data-key="KeyS">▼</button></div>
-<footer><button id="credits">Map data © City of Toronto </button><span>43°38′ N &nbsp; 79°23′ W</span></footer>
-<dialog id="modal"><button id="close">Close ×</button><section id="guide"><h2>Flight deck</h2><p>W / ↑ climb · S / ↓ dive · A / D or ← / → turn. Release to level out. Hold Space for a burst of speed. Skim the centre of each orange hoop to refill boost. A collision costs 3 seconds and returns you to the last gate.</p><p>P or Escape pauses. R restarts. F toggles free flight. H hides the instruments. T changes the light. Y switches between Auto, Clear, Mist, Rain and Storm. Auto cycles over three minutes of flight. Q changes detail. V toggles the frame counter. M returns to the start menu.</p><h3>Jump to a district</h3><div id="areas"></div></section>
+<div id="touch" hidden>
+ <div><button data-key="KeyZ">Roll L</button><button data-key="KeyX">Roll R</button><button data-key="KeyC">Loop</button><button data-key="ShiftLeft">Brake</button></div>
+ <div><button data-key="KeyA" aria-label="Bank left">◀</button><button data-key="KeyD" aria-label="Bank right">▶</button><button data-key="Space">Boost</button><button data-key="KeyW" aria-label="Climb">▲</button><button data-key="KeyS" aria-label="Dive">▼</button></div>
+</div>
+<footer><button id="credits">Map data © City of Toronto</button><span>43°38′ N &nbsp; 79°23′ W &nbsp; / &nbsp; YTZ</span></footer>
+<dialog id="modal"><button id="close">Close ×</button>
+<section id="guide"><h2>Flight controls</h2>
+ <p>Use W / S to climb or dive and A / D to bank. Arrow keys work too. Release to level out. Hold Space to boost or Shift to brake into a turn. Press N for a nose view.</p>
+ <p>Use Z and X to roll left and right. C flies a loop. Each stunt uses one of five boost segments. Release boost to recharge.</p>
+ <h3>Game modes</h3>
+ <p><b>Enter · Waterfront run</b><br>Clear all 14 gates as fast as you can. Each gate saves a checkpoint and refills boost.</p>
+ <p><b>G · Skyline stunts</b><br>Score 4,000 in 60 seconds. Alternate tricks within five seconds to build a multiplier up to 5×. Finish below 50 m for double points.</p>
+ <p><b>B · Harbour dash</b><br>Collect 12 stars in 75 seconds. Follow the arrow to the closest star or pick your own route. Each star refills boost.</p>
+ <p>Crashes cost three seconds. P or Escape pauses. R restarts. F toggles free flight. M returns to the main menu.</p>
+ <p>T changes the light. Y switches weather. Auto cycles over three minutes of flight. Q changes detail. V toggles the frame counter. H hides the instruments.</p>
+ <h3>Free flight · Jump to a district</h3><div id="areas"></div>
+</section>
 <section id="legal"><h2>Map credits</h2><p>Contains information licensed under the <a href="https://open.toronto.ca/open-data-licence/" target="_blank" rel="noopener">Open Government Licence – Toronto</a>.</p><p>Adapted City of Toronto 3D Massing, aerial imagery, terrain, transportation, green space and shoreline data. The geometry is simplified. Materials and landmark details are interpretations. For play only.</p><p>Paperplane TO · independent WebGL edition. Map attribution applies to the game world. Software notices follow.</p><pre><!--LEGAL--></pre></section></dialog>
 <script>/*code*/</script></body></html>

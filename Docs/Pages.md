@@ -22,7 +22,20 @@ Open [the preview](http://127.0.0.1:8000/). The output directory is generated fr
 - Press Enter, boost with Space, pause with P and jump to the Islands with 2. Switch to High with Q if necessary. Fly toward the tower and change the weather with Y.
 - Test a jump to Scarborough Centre with 9 and a quick return to Harbourfront with 1. Verify ground coverage during the transition. Small objects fade in as cells finish.
 - In the browser network panel, test a blocked high-resolution JPEG. Existing aerial images should remain in place. A repeatedly failed required map download should show a retry button.
+- Press B and fly straight through the first star. Pause and resume. Restart with R, then switch to G. Alternate Z and X for two rolls and press C for a loop. Check that the multiplier increases. Hold Shift to brake. N toggles the camera.
 - Check both touch and mouse input. Use V during flight to display the frame counter. Measure hardware frame times separately from download speed.
+
+## Check water coverage in WebGL
+
+The optional browser test samples 160 frames across two headings and five heights from 1.2 to 1,200 metres. It uses a black clear colour to expose uncovered lake pixels. Shadows, city geometry and reflections are disabled to isolate the sky and lake. It also checks for shader and WebGL errors. Run the following in `Web` to install Playwright locally for this test and launch it with Chromium.
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+npm run test:water
+```
+
+To use an existing Chromium installation, pass the executable path after `npm run test:water --`. This test checks coverage on software WebGL. For the complete effect, launch Harbour dash and fly towards downtown in Clear and Rain. Check the reflection along the banks while rolling past the Islands. Measure frame times separately on target hardware.
 
 ## Publish changes
 

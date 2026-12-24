@@ -1,5 +1,7 @@
 import * as T from 'three';
 
+import {facade} from './architecture.js';
+import {roadShader} from './traffic.js';
 import {lakeZ} from './harbor.js';
 const V=T.Vector3;
 const noise=`
@@ -69,48 +71,7 @@ if(K>10.){
   if(noise<weight)discard;
 }
 if(K<1.5){
-  // Local easting and height facade grid, with analytic window edge filtering.
-  vec2 facade=vec2(kind.z,vWorld.z);
-  bool tower=seed>.5;
-  vec2 ST=facade/(tower?vec2(2.2,3.45):vec2(3.35,3.12));
-  vec2 cell=fract(ST);
-  // Consecutive office bays often share the same occupants and blinds.
-  float row=rnd(floor(ST*vec2(.28,1.))+seed*71.);
-  float lit=rnd(floor(ST)+seed*103.);
-  vec2 slope=max(vec2(.015),fwidth(ST));
-  vec2 edges=smoothstep(vec2(tower?.038:.175)-slope*.48,vec2(tower?.038:.175)+slope*.48,min(cell,1.-cell));
-  float pane=edges.x*edges.y;
-  float fade=1.-smoothstep(.2,1.05,max(slope.x,slope.y));
-  pane=mix(tower?.77:.34,pane,fade);
-  vec3 rn=normalize(cross(dFdx(vWorld),dFdy(vWorld)));
-  vec3 reflected=reflect(-veye,rn);
-  float fres=pow(max(0.,1.-abs(dot(veye,rn))),3.);
-  float env=fb(reflected.xy*7.+seed*9.);
-  float silhouette=smoothstep(.1,.22,reflected.z+.29*env);
-  float spandrel=smoothstep(.18,.25,cell.y);
-  float sunSpec=pow(max(0.,dot(reflected,lightDir)),48.);
-  vec3 tint=mix(vec3(.115,.25,.37),vec3(.05,.105,.15),seed);
-  vec3 mirror=mix(tint,hazeCol,.08+fres*.33+env*.17)*(.82+(lit-.5)*.48*fade);
-  mirror=mix(mirror*.52,mirror*1.3+skyCol*.085,silhouette);
-  if(tower){
-   float slab=1.-smoothstep(.035,.095+slope.y,min(cell.y,1.-cell.y));
-   mirror*=mix(1.,(.59+.41*spandrel)*(1.-.36*slab),fade);
-   // A thin sky highlight along the glazing, independent of wall illumination.
-   luminous+=mix(hazeCol,skyCol,smoothstep(.01,.7,reflected.z))
-     *(.035+.26*fres)*pane*silhouette*(1.-.6*cloud);
-   mirror*=mix(vec3(.72,.9,1.05),vec3(1.05,.94,.88),smoothstep(.75,1.,seed));
-  }
-  float blinds=step(.82,row)*smoothstep(.34,.45+slope.y,cell.y)*fade;
-  mirror=mix(mirror,vec3(.34,.32,.265),.29*blinds);
-  luminous+=vec3(1.,.77,.54)*sunSpec*1.35*(1.-cloud)*(1.-night)*pane;
-  vec3 frames=mix(vec3(.29,.22,.18),vec3(.65,.58,.48),seed*1.7);
-  if(tower) frames=mix(vec3(.084,.123,.155),vec3(.48,.50,.49),smoothstep(.52,.85,seed));
-  vec3 lamp=mix(vec3(1.,.55,.19),vec3(.58,.76,.98),smoothstep(.64,.99,lit));
-  float occupied=step(.705,mix(row,lit,.36));
-  // Fade toward the mean lamp density as individual offices become subpixel.
-  luminous+=lamp*pane*(.77-.32*blinds)*mix(.19,occupied,fade)*max(night,rain*.17);
-  diffuseColor.rgb=mix(frames,mirror,pane);
-  diffuseColor.rgb*=mix(.47,1.,smoothstep(0.,30.,vWorld.z));
+  ${facade}
 } else if(K<2.5){
   vec3 membrane=mix(vec3(.105,.119,.135),vec3(.37,.355,.33),seed);
   diffuseColor.rgb=mix(membrane,ortho(vWorld.xy),.54);
@@ -120,6 +81,25 @@ if(K<1.5){
   vec2 seams=1.-smoothstep(vec2(0.),width+.009,abs(fract(panel)-.5));
   float detail=1.-smoothstep(.09,.38,max(width.x,width.y));
   diffuseColor.rgb*=1.-(.18+.11*wet)*max(seams.x,seams.y)*detail;
+  // Small rooftop mechanical bays follow the downtown grid. Relief is
+  // baked into the colour so it does not change the collision surface.
+  vec2 roofUV=mat2(.951,-.309,.309,.951)*vWorld.xy+seed*437.;
+  vec2 px=fwidth(roofUV);
+  float clarity=1.-smoothstep(.28,1.31,max(px.x,px.y));
+  if(clarity>0.&&seed>.5){
+   vec2 unit=mod(roofUV,vec2(13.,11.))-vec2(6.5,5.5);
+   float chance=rnd(floor(roofUV/vec2(13.,11.)));
+   float aa=max(.035,max(px.x,px.y)*.65);
+   vec2 box=abs(unit)-vec2(2.18,1.13);
+   float rim=max(box.x,box.y);
+   float fan=length(vec2(abs(unit.x)-1.02,unit.y));
+   float cap=1.-smoothstep(.72-aa,.75+aa,fan);
+   float rimLight=1.-smoothstep(.03,.08+aa,abs(fan-.8));
+   vec3 metal=mix(vec3(.39,.42,.44),vec3(.053,.065,.071),cap)+rimLight*.13;
+   float mask=step(.67,chance)*clarity;
+   diffuseColor.rgb*=1.-mask*.52*(1.-smoothstep(-.1,.86+aa,rim));
+   diffuseColor.rgb=mix(diffuseColor.rgb,metal,mask*(1.-smoothstep(-aa,aa,rim)));
+  }
 } else if(K<3.5){
   vec3 ground=ortho(vWorld.xy);
   float micro=dRange<410.?(fb(vWorld.xy*1.2)-.5)*(1.-smoothstep(65.,410.,dRange)):0.;
@@ -129,10 +109,7 @@ if(K<1.5){
 } else if(K<5.5){
   diffuseColor.rgb=vec3(.028,.106,.15);
 } else if(K<6.5){
-  vec3 asphalt=vec3(.074,.083,.094);
-  if(dRange<500.)asphalt*=(1.+(fb(vWorld.xy*.65)-.5)*.23*(1.-smoothstep(80.,500.,dRange)));
-  diffuseColor.rgb=mix(ortho(vWorld.xy),asphalt,.5);
-  if(seed>.5)diffuseColor.rgb*=1.15;
+  ${roadShader}
 } else {
   diffuseColor.rgb=K<7.5?vec3(.37,.287,.19):vec3(.133,.113,.087);
 }
@@ -152,6 +129,12 @@ export function environment(scene,render,route,tile,city,islands){
  material.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,uniforms);
    sh.vertexShader=('attribute vec3 info; '+pt+'\n'+sh.vertexShader).replace('#include <begin_vertex>','#include <begin_vertex>\n vWorld=position;kind=info;');
+   // Use radial haze so that changing the view direction cannot expose
+   // tiles that were culled at the edge of the forecast visibility.
+   sh.vertexShader=sh.vertexShader.replace('#include <fog_vertex>',`
+    #ifdef USE_FOG
+      vFogDepth=length(mvPosition.xyz);
+    #endif`);
    sh.fragmentShader=(fx+sh.fragmentShader).replace('#include <color_fragment>',frag)
     .replace('#include <opaque_fragment>',`if(K<1.5)outgoingLight+=diffuseColor.rgb*.095+luminous;
     if(wet>.002&&dRange<2200.&&K>1.5&&K<7.5&&abs(K-4.)>.5&&abs(K-5.)>.5){
@@ -164,23 +147,36 @@ export function environment(scene,render,route,tile,city,islands){
     }
     #include <opaque_fragment>`);
  };
- // The depth buffer is cleared to one. Test the far plane after opaque
- // scenery so the GPU can reject hidden sky and lake fragments early.
- // Extend the dome below the horizon to overlap the lake at maximum altitude.
- const dome=new T.SphereGeometry(19000,36,12,0,2*Math.PI,0,.54*Math.PI);
- dome.rotateX(Math.PI*.5);
- const sky=new T.Mesh(dome, new T.ShaderMaterial({
-  side:T.BackSide,depthFunc:T.LessEqualDepth,depthWrite:false,uniforms,vertexShader:`varying vec3 dir;void main(){
-   dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=.9999995*gl_Position.w;
-  }`,
-  fragmentShader:`varying vec3 dir;uniform vec3 lightDir;uniform vec3 skyCol;uniform vec3 hazeCol;uniform float clock;uniform float night;uniform float cloud;uniform float rain;`+noise+`
-  void main(){vec3 d=normalize(dir);float a=max(d.z,0.);float s=max(dot(lightDir,d),0.);
+ // A clipped, kilometre-wide lake quad used to intermittently disappear:
+ // rounding on its near-plane intersections could send the far-depth
+ // corners outside the clip volume. One clip-space triangle now covers
+ // every unoccupied sample, including banked views and the horizon.
+ const background=new T.BufferGeometry();
+ background.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0, 3,-1,0, -1,3,0],3));
+ const sky=new T.Mesh(background,new T.ShaderMaterial({
+  depthFunc:T.LessEqualDepth,depthWrite:false,uniforms,
+  vertexShader:`
+   varying vec3 sight;
+   void main(){
+    sight=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.)*mat3(viewMatrix);
+    gl_Position=vec4(position.xy,1.,1.);
+   }`,
+  fragmentShader:`
+  varying vec3 sight;
+  uniform vec3 lightDir,skyCol,hazeCol;
+  uniform float clock,night,visibility,rain,wind,cloud,reflecting;
+  uniform sampler2D reflectionMap;
+  uniform mat4 reflectionMatrix;
+  const float lakeZ=${lakeZ};
+  `+noise+`
+  vec3 skyColor(vec3 d){
+   float a=max(d.z,0.);float s=max(dot(lightDir,d),0.);
   vec3 color=mix(hazeCol,skyCol,pow(min(a*1.36,1.),.52));
   float cover=0.;
   if(a>.005){
    vec2 u=d.xy/(a+.065)-vec2(.88,-.47)*clock*.005;
    float w=.56*fb(u*1.8)+.26*fb(u*4.6)+.13*fb(u*12.4)+.05*fb(u*35.);
-   cover=smoothstep(.48,.77,w)*smoothstep(.01,.14,a);
+   cover=smoothstep(.5,.79,w)*smoothstep(.01,.18,a);
    vec3 edge=vec3(1.,.82,.57)*pow(s,8.)*(1.-night);
    vec3 lit=mix(hazeCol,vec3(1.,.92,.8),.32)+edge*(1.-cover);
    color=mix(color,lit*(1.-.17*cover),cover*.73);
@@ -191,21 +187,8 @@ export function environment(scene,render,route,tile,city,islands){
    }
   }
   color+=vec3(1.,.57,.235)*(1.-cloud)*(1.-.76*cover)*(.54*pow(s,7.)+.96*pow(s,90.)+5.*smoothstep(.99985,.999995,s))*(1.-night);
-  gl_FragColor=vec4(color,1.);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  }`}));
- sky.renderOrder=50;scene.add(sky);
- const lake=new T.Mesh(new T.PlaneGeometry(140000,140000),new T.ShaderMaterial({uniforms,depthFunc:T.LessEqualDepth,depthWrite:false,
-  vertexShader:`varying vec3 vPos;void main(){
-   vPos=(modelMatrix*vec4(position,1.)).xyz;
-   gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.);gl_Position.z=.9999995*gl_Position.w;
-  }`,
-  fragmentShader:`varying vec3 vPos;uniform float clock;uniform vec3 lightDir;uniform vec3 skyCol;uniform vec3 hazeCol;uniform float night;
-  uniform float visibility,rain,wind,cloud,reflecting;
-  uniform sampler2D reflectionMap;
-  uniform mat4 reflectionMatrix;
-  `+noise+`
+   return color;
+  }
   vec2 impacts(vec2 p){
     vec2 cell=floor(p),uv=fract(p);
     float seed=rnd(cell);
@@ -215,27 +198,42 @@ export function environment(scene,render,route,tile,city,islands){
     float wave=(len-age*.31)*64.;
     return off/max(.001,len)*sin(wave)*exp(-wave*wave*.035)*age*(1.-age)*4.;
   }
-  void main(){vec3 eye=normalize(cameraPosition-vPos);float dist=length(cameraPosition-vPos);
-    vec2 q=vPos.xy*vec2(.055,.145);float t=clock*.21;float a=fb(q+vec2(t,.1*t))+.5*fb(q*2.4-t);
+
+  vec3 lakeColor(vec3 ray){
+    vec3 eye=-ray;
+    float dist=max(.001,cameraPosition.z-lakeZ)/max(1.e-7,-ray.z);
+    // Clamp the ray before reconstructing XY. Even at a grazing angle the
+    // noise and derivative functions only see coordinates within the map.
+    vec3 vPos=cameraPosition+ray*min(dist,18000.);
+    vec2 q=vPos.xy*vec2(.055,.145);
+    float footprint=length(fwidth(q));
+
+    float t=clock*.21;
+    // Attenuate each band separately when it no longer spans a pixel.
+    float broad=1.-smoothstep(.32,1.2,footprint);
+    float mid=1.-smoothstep(.28,1.1,footprint*2.4);
+    float a=.75+(fb(q+vec2(t,.1*t))-.5)*broad+.5*(fb(q*2.4-t)-.5)*mid;
     float fine=1.-smoothstep(280.,1830.,dist);
-    float filterWeight=fine*(1.-smoothstep(.18,1.4,length(fwidth(q*5.2))));
+    float filterWeight=fine*(1.-smoothstep(.18,1.,footprint*5.2));
     float ripple=filterWeight>.001?(fb(q*5.2+vec2(-t,1.14*t))-.5)*filterWeight:0.;
-    float swell=fb(q*.31+t*.2);
-    float swellSlope=sin(q.x*.77+q.y*.36+t+5.*swell)*.022;
+    float swell=.5+(fb(q*.31+t*.2)-.5)*(1.-smoothstep(1.,4.,footprint));
+    float swellSlope=sin(q.x*.77+q.y*.36+t+5.*swell)*.022*(1.-smoothstep(.9,3.,footprint));
     float atten=1.-smoothstep(990.,6900.,dist);
-    vec2 longWaves=vec2((a-.7)*.065+ripple*.105+swellSlope,(fb(q*.77+t)-.49)*.13+ripple*.19);
-    // Rotated short waves break up the long aligned swells. Scale chop with gusts.
+    vec2 longWaves=vec2((a-.75)*.065+ripple*.105+swellSlope,(fb(q*.77+t)-.5)*.13*broad+ripple*.19);
     vec2 fan=mat2(.8,-.6,.6,.8)*vPos.xy;
     vec2 flow=fan*vec2(.39,.89)+vec2(a*1.8-t,swell*2.+t*2.1);
-    float filterWidth=length(fwidth(flow));
-    float chopWeight=fine*(1.-smoothstep(.32,1.9,filterWidth));
+    float chopWeight=fine*(1.-smoothstep(.18,1.1,length(fwidth(flow))));
+    if(dist*visibility>3.6)return hazeCol;
     vec2 chop=chopWeight>.001?vec2(fb(flow),fb(flow.yx*.72+vec2(t,0.)))-.5:vec2(0.);
-    vec2 slope=(longWaves+chop*.092*chopWeight)*(.67+.87*wind);
-    if(rain>.01&&dist<135.)slope+=.13*rain*impacts(vPos.xy*1.58)*(1.-smoothstep(28.,135.,dist));
+    vec2 slope=(longWaves+chop*.072*chopWeight)*(.66+.76*wind);
+    if(rain>.01&&dist<135.)slope+=.13*rain*impacts(vPos.xy*1.58)*(1.-smoothstep(28.,135.,dist))*filterWeight;
     vec3 norm=normalize(vec3(slope*(.13+.87*atten),1.));
     vec3 r=reflect(-eye,norm);float s=max(dot(lightDir,r),0.);
+    // Fresnel is bounded at grazing angles. Broaden the sun glint as
+    // unresolved capillary waves contribute to surface roughness.
     float f=pow(1.-clamp(dot(eye,norm),0.,1.),4.);
-    vec3 depth=vec3(.009,.059,.091)*(.79+swell*.26+a*.12)*(1.-night*.68)*(1.-rain*.39);
+    float gloss=.55+.45*broad-.27*wind;
+    vec3 depth=vec3(.006,.066,.083)*(.79+swell*.26+a*.12)*(1.-night*.68)*(1.-rain*.39);
     vec3 horizon=mix(hazeCol,skyCol,smoothstep(.0,.72,r.z)*.8);
     if(r.z>.02){
      vec2 direction=r.xy/(r.z+.065)-vec2(.88,-.47)*clock*.005;
@@ -256,28 +254,31 @@ export function environment(scene,render,route,tile,city,islands){
      horizon=horizon*(1.-edge*mirror.a)+mirror.rgb*edge;
     }
     vec3 water=mix(depth,horizon,.057+.81*f);
-    if(s>.85)water+=vec3(1.,.67,.33)*(pow(s,185.)*.8+pow(s,700.)*2.4)*(1.-night)*(1.-cloud);
+    if(s>.85)water+=vec3(1.,.67,.33)*(gloss*(pow(s,185.*gloss)*.8+pow(s,700.*gloss)*2.4))*(1.-night)*(1.-cloud);
     water=mix(water,hazeCol,1.-exp(-pow(dist*visibility*.81,2.)));
-    gl_FragColor=vec4(water,1.);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
+    return water;
+  }
+  void main(){
+   vec3 ray=normalize(sight);
+   vec3 color=ray.z<0.?lakeColor(ray):skyColor(ray);
+   gl_FragColor=vec4(color,1.);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
   }`}));
- // The lake is a background pass. It can never win a depth comparison
- // against near-water land, quays and airfield strips at glancing angles.
- lake.position.z=lakeZ;lake.renderOrder=51;scene.add(lake);
+ sky.frustumCulled=false;sky.renderOrder=50;scene.add(sky);
  const baseSky=new T.Color(),baseHaze=new T.Color(),baseFog=new T.Color(),storm=new T.Color();
  let sunPower,fillPower;
  scene.fog=new T.FogExp2(0xe5dcd2,.000226);
  function setTime(i){
   last.set(1e6,1e6,0);
   const [haze,blue,dir,tint,intens,env]=[
-   [0xffdfc6,0x216fc6,[-.68,.74,.43],0xffd1a1,3.02,1.54],
+   [0xffd9b4,0x145db2,[-.68,.74,.43],0xffd1a1,3.02,1.54],
    [0xc8e1f3,0x2767ad,[.55,-.48,.86],0xfff1d5,2.51,1.68],
    [0x956780,0x17274b,[-.8,.35,.19],0xfa9564,.76,.65]
   ][i];
   baseSky.setHex(blue);baseHaze.setHex(haze);uniforms.lightDir.value.set(...dir).normalize();uniforms.night.value=i===2?1:0;
   // Fog follows tone mapping in Three. Match the ACES horizon at exposure 1.1.
-  baseFog.setHex([0xe5dcd2,0xd3dce1,0xaa7492][i]);fillPower=env;sun.color.setHex(tint);sunPower=intens;
+  baseFog.setHex([0xe5d9cb,0xd3dce1,0xaa7492][i]);fillPower=env;sun.color.setHex(tint);sunPower=intens;
  }
  const last=new V(1e6,1e6,0);
  setTime(0);
@@ -294,7 +295,7 @@ export function environment(scene,render,route,tile,city,islands){
    .lerp(storm.setHex(night?0x454f65:0xa3b3be),rain);
   scene.fog.density=uniforms.visibility.value=.000226+mist*.00074+rain*.00028;
 
-  uniforms.clock.value=t;sky.position.copy(p);
+  uniforms.clock.value=t;
   if(p.distanceTo(last)>220){
    // Snap the light-space origin to whole texels so the cached shadow
    // does not shimmer as the orthographic frustum follows the plane.
@@ -342,13 +343,37 @@ export function airplane(){
   sheet([[sign*.85,-1.78,.16],[sign*1.07,-1.806,.18],[sign*.31,1.02,.17]],0xf65d25);
   sheet([[sign*.19,-1.765,.119],[sign*.18,-1.47,.122],[sign*.83,-1.77,.165]],0x213b52);
  }
+ // A small printed maple leaf on the starboard wing. Lay its triangles
+ // directly along the slope of the paper, in the same batch as the folds.
+ const stamp=(x,y)=>{
+  const u=1.29+x*.214,v=-1.19+y*.235;
+  return [u,v,.11+.0545*u+.0036*(v-2.95)+.009];
+ };
+ const leaf=[[0,1],[.18,.58],[.39,.68],[.29,.03],[.67,.43],[.69,.24],[1,.29],[.89,-.07],[1,-.13],[.44,-.54],[.5,-.7],[.045,-.63],[.06,-1]];
+ for(const side of [-1,1]){
+  for(let i=1;i<leaf.length;i++){
+   const a=leaf[i-1],b=leaf[i];
+   sheet([stamp(0,-.24),stamp(side*a[0],a[1]),stamp(side*b[0],b[1])],0xdd4827);
+  }
+ }
+ sheet([stamp(-.06,-1),stamp(.06,-1),stamp(0,-.24)],0xdd4827);
  const geo=new T.BufferGeometry();
  geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
  geo.setIndex(indices);geo.computeVertexNormals();
  const paper=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.86});
  paper.onBeforeCompile=sh=>{
-  sh.fragmentShader=sh.fragmentShader.replace('#include <emissivemap_fragment>',
+  sh.vertexShader='varying vec3 paper;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+   '#include <begin_vertex>\n paper=position;');
+  sh.fragmentShader=('varying vec3 paper;\n'+noise+sh.fragmentShader)
+   .replace('#include <color_fragment>',`
+    #include <color_fragment>
+    float seam=abs(paper.x)-.374*(2.95-paper.y);
+    float crease=exp(-abs(seam)*24.);
+    float keel=exp(-abs(paper.x)*5.);
+    float grain=fb(paper.xy*vec2(92.,54.))-.5;
+    diffuseColor.rgb*=1.-.12*crease-.13*keel+.035*grain;
+   `).replace('#include <emissivemap_fragment>',
     '#include <emissivemap_fragment>\n totalEmissiveRadiance+=diffuseColor.rgb*.13;');
  };
  const model=new T.Mesh(geo,paper);

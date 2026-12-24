@@ -192,7 +192,8 @@ export function airframeHit(f,atlas){
  // Descending from above the building checks should also prefetch before
  // reaching roof height. The other probes share this one prefetch hint.
  if(p[2]>430)atlas.prewarm?.(p);
- const cs=Math.cos(f.yaw),sn=Math.sin(f.yaw),cb=Math.cos(f.bank),sb=Math.sin(f.bank),cp=Math.cos(f.pitch),sp=Math.sin(f.pitch);
+ const bank=f.bank+(f.roll||0),pitch=f.pitch+(f.flip||0);
+ const cs=Math.cos(f.yaw),sn=Math.sin(f.yaw),cb=Math.cos(bank),sb=Math.sin(bank),cp=Math.cos(pitch),sp=Math.sin(pitch);
  for(const [x,y,z] of hull){
   const lateral=cb*x+sb*z,vertical=cb*z-sb*x,forward=cp*y-sp*vertical;
   const obstacle=atlas.collision([p[0]+cs*lateral+sn*forward,p[1]-sn*lateral+cs*forward,p[2]+sp*y+cp*vertical]);
@@ -226,21 +227,60 @@ export class Glider {
  }
  setAt(pos,heading=null){
   this.pos=[...pos];this.yaw=heading??yawTo(pos,this.route.gates[this.index]);
-  this.pitch=this.bank=0;this.speed=42;this.powered=false;
+  this.pitch=this.bank=this.roll=this.flip=0;this.speed=this.groundSpeed=42;
+  this.powered=this.braking=false;this.move=this.lastTrick=null;this.progress=0;
  }
- update(dt,turn,lift,boost,atlas){
+ trick(name){
+  if(this.done||this.move||this.energy<.2||this.pos[2]>1240||
+    (name!=='left'&&name!=='right'&&name!=='loop'))return false;
+  // Don't flatten a loop against the flight ceiling.
+  if(name==='loop'&&this.pos[2]+this.speed*.95>1250)return false;
+  this.energy-=.2;this.move=name;this.progress=0;
+  return true;
+ }
+ update(dt,turn,lift,boost,atlas,brake=false){
   if(this.done)return;
   this.elapsed+=dt;
-  this.powered=boost&&this.energy>.002;
+  const loop=this.move==='loop';
+  this.braking=brake&&!loop;this.powered=boost&&!brake&&!loop&&this.energy>.002;
   this.energy=clamp(this.energy+dt*(this.powered?-.235:boost?0:.095),0,1);
-  this.bank=ease(this.bank,turn*1.13,4.5,dt);
-  const sink=.026+.043*Math.abs(this.bank)+Math.max(0,23-this.speed)*.043;
-  this.pitch=ease(this.pitch,lift*.74-sink,3.7,dt);
-  this.speed=clamp(this.speed+dt*((this.powered?39:0)+.47*(42-this.speed)-16*Math.sin(this.pitch)-2.2*Math.abs(this.bank)),14,88);
-  this.yaw+=Math.sin(this.bank)*dt*1.53*Math.sqrt(42/this.speed);
-  const p=this.pos,s=this.speed*dt*Math.cos(this.pitch);
-  p[0]+=Math.sin(this.yaw)*s;p[1]+=Math.cos(this.yaw)*s;
-  p[2]=Math.min(p[2]+this.speed*dt*Math.sin(this.pitch),1250);
+  if(!loop){
+   // Tighter control response at every frame rate, still with a soft return
+   // to level when the stick (or a digital key) is released.
+   this.bank=ease(this.bank,turn*1.13,6.5,dt);
+   const sink=.026+.043*Math.abs(this.bank)+Math.max(0,23-this.speed)*.043;
+   this.pitch=ease(this.pitch,lift*.74-sink,5.5,dt);
+   const thrust=this.braking?2.35*(23-this.speed):(this.powered?39:0)+.47*(42-this.speed);
+   this.speed=clamp(this.speed+dt*(thrust-16*Math.sin(this.pitch)-2.2*Math.abs(this.bank)),14,88);
+   this.yaw+=Math.sin(this.bank)*dt*1.53*Math.sqrt(42/this.speed);
+  }
+  let ahead=1,side=0,up=0,completed=false;
+  if(this.move){
+   // Integrate the tangent at the midpoint of each physics step. The
+   // camera follows the displaced centre but keeps its horizon steady.
+   const next=Math.min(1,this.progress+dt/(loop?2.55:1.45));
+   const phase=Math.PI*(this.progress+next),end=2*Math.PI*next;
+   if(loop){
+    const angle=phase-.22*Math.sin(phase);
+    ahead=Math.cos(angle);up=Math.sin(angle);
+    this.flip=end-.22*Math.sin(end);
+   }else{
+    const sign=this.move==='left'?-1:1;
+    side=sign*.28*(1-Math.cos(phase));up=.43*Math.sin(phase);
+    ahead=Math.sqrt(1-side*side-up*up);
+    this.roll=sign*(end-.48*Math.sin(end));
+    this.flip=.21*Math.sin(end);
+   }
+   this.progress=next;
+   if(next===1){
+    this.lastTrick=this.move;this.move=null;this.roll=this.flip=0;completed=true;
+   }
+  }
+  const p=this.pos,cp=Math.cos(this.pitch),sp=Math.sin(this.pitch);
+  const forward=ahead*cp-up*sp,s=this.speed*dt,sn=Math.sin(this.yaw),cs=Math.cos(this.yaw);
+  this.groundSpeed=this.speed*Math.hypot(forward,side);
+  p[0]+=s*(sn*forward+cs*side);p[1]+=s*(cs*forward-sn*side);
+  p[2]=Math.min(p[2]+s*(ahead*sp+up*cp),1250);
   let hit=Math.abs(p[0])>22000||p[1]<-8000||p[1]>25000?'Map edge':airframeHit(this,atlas);
   if(hit){
    this.crashes++;this.elapsed+=3;this.energy=1;
@@ -253,6 +293,10 @@ export class Glider {
     this.checkpoint=this.route.gates[this.index++];this.energy=1;
     this.done=this.index===this.route.gates.length;
     return this.done?'finish':'gate';
+  }
+  if(completed){
+   this.trickHeight=p[2]-atlas.alt(p[0],p[1]);
+   return 'trick';
   }
  }
 }

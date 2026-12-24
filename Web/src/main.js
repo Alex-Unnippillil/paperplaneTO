@@ -8,6 +8,10 @@ import {trees} from './trees.js';
 import {StreamingCity,horizon} from './stream.js';
 import {environment,landmarks,airplane,course} from './visuals.js';
 
+import {architecturalDetails} from './architecture.js';
+import {traffic} from './traffic.js';
+import {Challenges} from './challenges.js';
+
 const $=id=>document.getElementById(id), V=T.Vector3;
 const on=(id,fn)=>$(id).addEventListener('click',fn);
 const status=s=>{$('status').textContent=s};
@@ -82,6 +86,7 @@ async function boot(){
  for(let i=0,offset=0;i<3;i++){data.set(bundle[i],offset);offset+=bundle[i].length;bundle[i]=null}
  const grid=bundle[3],atlas=new Atlas(data,grid,WORLD);
  atlas.setLandmarks(landmarks(bundle[6],scene));
+ architecturalDetails(scene,env.uniforms);
  atlas.prewarm(WORLD.start);
  const slots=['aerial','regional','detailed'],photos=[4,5,7];
  for(const [i,slot] of slots.entries()){
@@ -97,11 +102,18 @@ async function boot(){
  show(95,'Preparing the harbour');await waitFrame();
  const reflections=harbor(scene,renderer,env.uniforms);
  const streets=new StreamingCity(atlas,scene,env.material,grid,WORKER),plane=airplane(),rings=course(WORLD,scene);
- let arm=1,treeX=Infinity,treeY=Infinity;
+ const games=new Challenges(scene),drive=traffic(atlas,scene,env.uniforms);
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let nose=false;
+ let arm=1,treeX=Infinity,treeY=Infinity,horizonRange=0;
  const updateRange=()=>{
   const [x,y]=pilot.pos;
-  if(Math.hypot(x-treeX,y-treeY)<65)return;
-  landscape(x,y);forest(x,y,high,cam.position);treeX=x;treeY=y;
+  // Exp2 fog leaves less than 1/512 contrast beyond this radius. Round
+  // outwards so small forecast changes do not constantly rescan the map.
+  const reach=Math.max(3650,Math.ceil(2.51/env.uniforms.visibility.value/250)*250+100);
+  const moved=Math.hypot(x-treeX,y-treeY)>=65;
+  if(moved||horizonRange!==reach){landscape(x,y,reach);horizonRange=reach}
+  if(moved){forest(x,y,high,cam.position);treeX=x;treeY=y}
  };
  const keys=new Set();let state='ready',last=0,now=0,day=0,hud=true,counter=false,toastLeft=0,camYaw=pilot.yaw,camPitch=0,frames=0,ft=0;
  let high=!software&&matchMedia('(pointer:fine)').matches;
@@ -148,11 +160,11 @@ async function boot(){
  function quality(){
   const cfg=settings(high);env.transition.set(cfg.end,cfg.fade);
   treeX=Infinity;updateRange();renderer.shadowMap.enabled=high;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;streets.quality=high;streets.mat.needsUpdate=true;
-  $('quality').textContent=high?'High':'Performance';resize();streets.refresh(pilot.pos[0],pilot.pos[1],true,pilot.yaw,pilot.speed);
+  $('quality').querySelector('span').textContent=high?'High':'Performance';resize();streets.refresh(pilot.pos[0],pilot.pos[1],true,pilot.yaw,pilot.speed);
  }
  function lighting(){
   renderer.shadowMap.needsUpdate=true;reflections.invalidate();day=(day+1)%3;env.setTime(day);
-  $('light').textContent=['Late sun','Daylight','Dusk'][day];
+  $('light').querySelector('span').textContent=['Late sun','Daylight','Dusk'][day];
  }
  function weather(){
   climate.set((climate.mode+1)%modes.length,state!=='play');
@@ -166,42 +178,85 @@ async function boot(){
   for(const l of trails)l.userData.empty=true;
   reflections.invalidate();streets.refresh(pilot.pos[0],pilot.pos[1],true,pilot.yaw,pilot.speed);streets.process(true);
  }
- function setState(s){
-  state=s;keys.clear();const play=s==='play';
-  document.body.classList.toggle('live',play);
-  for(const id of ['menu','controls','tools'])$(id).hidden=play;
-  $('hud').hidden=!play||!hud;$('pause').hidden=!play;$('touch').hidden=!play||!mobile;
-  $('toast').hidden=true;$('topinfo').textContent='TORONTO  /  CANADA';
-  const finish=s==='finish',pause=s==='pause';
-  if(play)return;
-  $('tag').textContent=pause?'FLIGHT PAUSED':finish?'ROUTE COMPLETE':'01   /   THE WATERFRONT';
-  $('title').innerHTML=pause?'Take five.':finish?'Touchdown.':'Toronto<br><em>by air.</em>';
-  $('intro').innerHTML=pause?(pilot.free?'Free flight':'Gate '+(pilot.index+1)+' of '+rings.length)+' · '+timeStr(pilot.elapsed)+'<br>Resume or start over.':finish?timeStr(pilot.elapsed)+' · '+pilot.crashes+' collisions<br>All '+rings.length+' gates cleared.':'Thread the skyline through '+rings.length+' gates,<br>or take the long way home.';
-  $('go').innerHTML=(pause?'Resume':finish?'Fly again':'Fly the course')+' <span class="north"></span>';$('free').textContent=pause?'Main menu':'Free flight';
-  try{let best=Number(localStorage.getItem('pto-v1'));if(finish&&(!best||pilot.elapsed<best)){best=pilot.elapsed;localStorage.setItem('pto-v1',String(best))}
-   $('record').textContent=best?'PERSONAL BEST   '+timeStr(best):'';
-  }catch{}
+ const renderText=(node,value)=>{
+  const text=String(value);
+  if(node.textContent!==text)node.textContent=text;
+ };
+ const modeName=()=>games.mode==='stunt'?'Skyline stunts':games.mode==='dash'?'Harbour dash':pilot.free?'Free flight':'Waterfront run';
+ function bestRecord(finish){
+  const kind=games.mode;
+  const key=kind?'pto-'+kind:'pto-v1';
+  const points=kind==='stunt',value=points?games.score:pilot.elapsed;
+  try{
+   let best=Number(localStorage.getItem(key));
+   if(finish&&value>0&&(!kind||points||games.won)&&(!best||(points?value>best:value<best))){
+    localStorage.setItem(key,String(value));best=value;
+   }
+   return best?'BEST   '+(points?best+' PTS':timeStr(best)):'';
+  }catch{return ''}
  }
- function start(free=false,area=0){pilot.reset(free,area);snap();setState('play');if(free)flash(WORLD.areas[area]);last=performance.now()}
- function menu(){pilot.reset();snap();setState('ready')}
+ function setState(s){
+  state=s;keys.clear();const play=s==='play',ready=s==='ready',finish=s==='finish',pause=s==='pause';
+  document.body.classList.toggle('live',play);
+  for(const id of ['menu','tools'])$(id).hidden=play;
+  $('hud').hidden=!play||!hud;$('pause').hidden=!play;$('touch').hidden=!play||!mobile;
+  $('toast').hidden=true;$('topinfo').textContent='';
+  if(play){displays();return}
+  $('title').hidden=!ready;
+  for(const id of ['intro','tag','result'])$(id).hidden=ready;
+  $('stunt').hidden=$('dash').hidden=!ready;
+  $('tag').textContent=pause?'FLIGHT PAUSED':modeName().toUpperCase();
+  $('result').textContent=pause?'Paused':games.mode?(games.won?'Cleared!':'Time’s up'):'Touchdown';
+  const progress=games.mode==='stunt'?games.score+' / '+games.goal+' points':
+   games.mode==='dash'?games.score+' / '+games.total+' stars':pilot.free?WORLD.areas[pilot.zone]:
+   finish?'14 gates cleared':'Gate '+(pilot.index+1)+' of '+rings.length;
+  $('intro').textContent=pause?modeName()+' · '+progress:progress+' · '+timeStr(pilot.elapsed)+' · '+pilot.crashes+(pilot.crashes===1?' crash':' crashes');
+  $('go').querySelector('span').textContent=pause?'Resume':finish?'Fly again':'Waterfront run';
+  $('free').querySelector('span').textContent=ready?'Free flight':'Main menu';
+  $('free').querySelector('kbd').textContent=ready?'F':'M';
+  $('record').textContent=pause?'':bestRecord(finish);
+ }
+ function start(free=false,area=0,mode=null){
+  keyboardNavigation=false;
+  pilot.reset(free||!!mode,area);games.start(mode,pilot);snap();setState('play');
+  if(mode==='dash')flash('12 stars in 75 seconds · Follow the arrow');
+  else if(mode==='stunt')flash(mobile?'Alternate rolls and loops · 4,000 points':'Alternate Z, X and C · 4,000 points in 60 s');
+  else if(free)flash(WORLD.areas[area]);
+  last=performance.now();
+ }
+ function resetMode(){start(pilot.free,pilot.zone,games.mode)}
+ function menu(){pilot.reset();games.start(null);snap();setState('ready')}
  function resume(){setState('play');last=performance.now()}
  function pause(){if(state==='play')setState('pause');else if(state==='pause')resume()}
- function play(){if(state==='pause')resume();else start(false)}
+ function play(){if(state==='pause')resume();else if(state==='finish')resetMode();else start(false)}
+ function maneuver(k){
+  const move=({KeyZ:'left',KeyX:'right',KeyC:'loop'})[k];
+  if(state==='play'&&move&&!pilot.move&&!pilot.trick(move))flash(pilot.energy<.2?'Recharge one boost segment':'Descend to start a stunt');
+ }
  function modal(help){$('guide').hidden=!help;$('legal').hidden=help;$('modal').showModal()}
  on('credits',()=>modal(false));on('help',()=>modal(true));on('close',()=>$('modal').close());
- on('go',play);on('free',()=>state==='pause'?menu():start(true));on('pause',pause);
+ on('go',play);on('free',()=>state==='ready'?start(true):menu());
+ on('stunt',()=>start(true,0,'stunt'));on('dash',()=>start(true,0,'dash'));on('pause',pause);
  on('light',lighting);on('weather',weather);on('quality',()=>{high=!high;quality()});
  WORLD.areas.forEach((label,i)=>{let b=document.createElement('button');b.textContent=(i+1)+'   '+label;
   b.onclick=()=>{$('modal').close();start(true,i)};$('areas').appendChild(b)});
  window.addEventListener('blur',()=>{if(state==='play')pause();keys.clear()});
+ let keyboardNavigation=false;
+ window.addEventListener('pointerdown',()=>keyboardNavigation=false);
  window.addEventListener('keydown',e=>{
-  const k=e.code;if($('modal').open||e.altKey||e.metaKey||e.ctrlKey)return;
+  if(e.code==='Tab')keyboardNavigation=true;
+  const k=e.code;if(!$('loader').hidden||$('modal').open||e.altKey||e.metaKey||e.ctrlKey)return;
+  if(e.target instanceof HTMLButtonElement&&keyboardNavigation&&
+     (k==='Enter'||k==='Space')&&state!=='play')return;
   if(['Space','Enter','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(k))e.preventDefault();
   if(e.repeat)return;
   if(k==='KeyP'||k==='Escape')pause();
   else if(k==='KeyM')menu();
-  else if(k==='KeyR')start(pilot.free,pilot.zone);
-  else if(k==='KeyF')start(state==='ready'||!pilot.free);
+  else if(k==='KeyR')resetMode();
+  else if(k==='KeyG')start(true,0,'stunt');
+  else if(k==='KeyB')start(true,0,'dash');
+  else if(k==='KeyN'&&state==='play'){nose=!nose;arm=1;reflections.invalidate();flash(nose?'Nose view':'Chase view')}
+  else if(k==='KeyF')start(state==='ready'||!pilot.free||!!games.mode);
   else if(/^Digit[1-9]$/.test(k))start(true,+k[5]-1);
   else if(k==='KeyH'){hud=!hud;$('hud').hidden=state!=='play'||!hud}
   else if(k==='KeyV'){counter=!counter;$('perf').hidden=!counter}
@@ -209,11 +264,11 @@ async function boot(){
   else if(k==='KeyY')weather();
   else if(k==='KeyQ'){high=!high;quality()}
   else if(state!=='play'&&['Enter','Space','KeyW','ArrowUp'].includes(k))play();
-  keys.add(k);
+  maneuver(k);keys.add(k);
  });
  addEventListener('keyup',e=>keys.delete(e.code));
  document.querySelectorAll('[data-key]').forEach(b=>{
-  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys.add(b.dataset.key)};
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);maneuver(b.dataset.key);keys.add(b.dataset.key)};
   b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys.delete(b.dataset.key);
  });
  const has=(a,b)=>Number(keys.has(a)||keys.has(b));
@@ -221,50 +276,74 @@ async function boot(){
   const t=has('KeyD','ArrowRight')-has('KeyA','ArrowLeft'),l=has('KeyW','ArrowUp')-has('KeyS','ArrowDown');
   while(dt>1e-6){
    const d=Math.min(1/90,dt);dt-=d;
-   const event=pilot.update(d,t,l,keys.has('Space'),atlas);
-   if(event==='finish'){setState('finish');break}
-   if(event==='crash'){snap();flash(pilot.free?'Back in the air':'Recovered   +3 s');break}
+   const event=pilot.update(d,t,l,keys.has('Space'),atlas,keys.has('ShiftLeft')||keys.has('ShiftRight'));
+   const message=games.step(d,pilot,event);
+   if(message)flash(message);
+   if(event==='finish'||games.done){setState('finish');break}
+   if(event==='crash'){snap();flash(pilot.free&&!games.mode?'Back in the air':'Recovered   +3 s');break}
    if(event==='gate')flash('Gate '+pilot.index+'   /   Boost restored');
   }
  }
  function displays(){
-  const p=pilot.pos,g=WORLD.gates[pilot.index],heading=(360+Math.round(pilot.yaw*180/Math.PI)%360)%360;
-  $('speed').textContent=Math.round(pilot.speed*Math.cos(pilot.pitch)*3.6);
-  $('alt').textContent=Math.round(p[2]-atlas.alt(...p));
-  $('compass').textContent=['N','NE','E','SE','S','SW','W','NW'][Math.round(heading/45)%8]+'  '+String(heading).padStart(3,'0')+'°';
-  $('timer').textContent=timeStr(pilot.elapsed);
+  const p=pilot.pos,g=games.mode?games.target:pilot.free?null:WORLD.gates[pilot.index];
+  const heading=(360+Math.round(pilot.yaw*180/Math.PI)%360)%360;
+  renderText($('speed'),Math.round(pilot.groundSpeed*3.6));
+  renderText($('alt'),Math.round(p[2]-atlas.alt(...p)));
+  renderText($('compass'),['N','NE','E','SE','S','SW','W','NW'][Math.round(heading/45)%8]+'  '+String(heading).padStart(3,'0')+'°');
+  renderText($('timer'),timeStr(games.mode?games.remaining:pilot.elapsed));
+  $('timer').classList.toggle('short',!!games.mode&&games.remaining<=10);
   $('boost').querySelector('b').style.width=pilot.energy*100+'%';
-  $('direction').hidden=pilot.free||!g;
-  $('topinfo').textContent=pilot.free?'FREE FLIGHT':('GATE '+(pilot.index+1)+' / '+rings.length);
-  if(!pilot.free&&g){
+  renderText($('boost').querySelector('small'),pilot.braking?'AIRBRAKE':pilot.powered?'BOOSTING':'BOOST');
+  $('boost').classList.toggle('braking',pilot.braking);
+  $('direction').hidden=!g;
+  $('challenge').hidden=!games.mode;
+  if(games.mode)renderText($('challenge'),games.mode==='stunt'?
+   games.score+' / '+games.goal+' PTS  ·  '+games.combo+'×':games.score+' / '+games.total+' STARS');
+  renderText($('topinfo'),pilot.free?modeName().toUpperCase():('GATE '+(pilot.index+1)+' / '+rings.length));
+  if(g){
    const d=distance(p,g),dz=g[2]-p[2];
-   $('distance').textContent=Math.round(d)+' m   '+(Math.abs(dz)<22?'':(dz>0?'CLIMB ':'DIVE ')+Math.round(Math.abs(dz))+' m');
+   renderText($('distance'),Math.round(d)+' m   '+(Math.abs(dz)<(games.mode?10:22)?'':(dz>0?'CLIMB ':'DIVE ')+Math.round(Math.abs(dz))+' m'));
    $('arrow').style.transform='rotate('+(yawTo(p,g)-pilot.yaw)+'rad)';
   }
  }
  function draw(dt){
   blend(dt);
   const pos=new V(...pilot.pos),menu=state==='ready';
-  plane.position.copy(pos);plane.rotation.set(pilot.pitch,pilot.bank,-pilot.yaw,'ZXY');
-  plane.visible=!menu||innerWidth>560;plane.updateMatrixWorld();
+  const portrait=innerWidth<660&&innerWidth<innerHeight;
+  const scenic=menu&&!reduced?now:0;
+  plane.position.copy(pos);plane.rotation.set(pilot.pitch+pilot.flip,pilot.bank+pilot.roll,-pilot.yaw,'ZXY');
+  plane.visible=true;plane.updateMatrixWorld();
   camYaw=ease(camYaw,pilot.yaw,7,dt);camPitch=ease(camPitch,pilot.pitch,6,dt);
-  const yaw=menu?.245+Math.sin(now*.085)*.07:camYaw;
-  const pitch=menu?-.145:camPitch*.77-.128;
+  const yaw=menu?(portrait?.35:.31)+Math.sin(scenic*.115)*.033:camYaw;
+  const pitch=menu?(portrait?-.18:-.123):camPitch*.77-(nose?.05:.128);
   const forward=new V(Math.sin(yaw)*Math.cos(pitch),Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch));
   const right=new V(Math.cos(yaw),-Math.sin(yaw),0);
   const up=right.clone().cross(forward).normalize();
-  const dist=menu?13.6:11.6+pilot.speed*.032;
+  const dist=menu?(portrait?15.5/cam.aspect:10.3):11.6+pilot.speed*.032;
   cam.position.copy(pos).addScaledVector(forward,-dist).addScaledVector(up,menu?1.7:2.06);
-  if(menu)cam.position.addScaledVector(right,-4.1);
+  if(menu){
+   const offset=Math.min(5.1,dist*cam.aspect*(portrait?.12:.21));
+   cam.position.addScaledVector(right,-offset);
+   if(portrait)cam.position.addScaledVector(up,-1.7-dist*.055);
+  }else if(nose){
+   arm=1;cam.position.copy(pos);plane.visible=false;
+  }
   else{
    arm=cameraArm(atlas,pilot.pos,cam.position.toArray(),right.toArray(),arm,dt);
    cam.position.lerp(pos,1-arm);
    plane.visible=arm*dist>3.6;
   }
-  cam.near=arm>.54?.9:.18;
+  cam.near=nose&&!menu?.22:arm>.54?.9:.18;
   cam.up.copy(up);cam.lookAt(cam.position.clone().add(forward));cam.rotateZ(-pilot.bank*.12);
-  cam.fov=ease(cam.fov,(menu?50:59)+(pilot.powered?9:0),4.5,dt);cam.updateProjectionMatrix();
-  if(menu){plane.rotation.set(-.014,-.23,-.40,'ZXY');plane.position.z+=.32*Math.sin(now*1.25)}
+  // In nose view a roll turns the horizon with the wings. The default
+  // chase view always keeps the horizon steady during aerobatics.
+  if(nose&&!menu&&!reduced){
+   cam.up.set(0,0,1).applyQuaternion(plane.quaternion);
+   forward.set(0,1,0).applyQuaternion(plane.quaternion);
+   cam.lookAt(cam.position.clone().add(forward));
+  }
+  cam.fov=menu?(portrait?63:50):ease(cam.fov,(nose?69:59)+(pilot.powered?9:pilot.braking?-4:0),4.5,dt);cam.updateProjectionMatrix();
+  if(menu){plane.rotation.set(.14,-.38+.065*Math.sin(scenic*.72),-yaw-.38,'ZXY');plane.position.z+=.16*Math.sin(scenic*1.25)}
   env.update(cam.position,climate.elapsed,climate);
   rain(climate,pilot,high,state==='play');
   trails.forEach((line,i)=>{
@@ -281,6 +360,7 @@ async function boot(){
   updateRange();streets.refresh(pos.x,pos.y,false,pilot.yaw,pilot.speed);
   const pending=streets.busy;streets.process(false,dt);env.transition.x=streets.visibleRadius;
   if(pending&&!streets.busy)renderer.shadowMap.needsUpdate=true;
+  drive(pilot.pos,now,high);
   reflections.draw(cam,high,climate.elapsed);
   renderer.render(scene,cam);
  }
@@ -292,12 +372,23 @@ async function boot(){
   if((toastLeft-=dt)<=0)$('toast').hidden=true;
   frames++;if(ms-ft>600){$('perf').textContent=Math.round(frames*1000/(ms-ft))+' FPS';frames=0;ft=ms}
   if(!document.hidden){
-   if(state==='play'||(state==='ready'&&!software)||streets.busy||blending>=0||renderOnce){draw(dt);renderOnce=false}
+   // Cap an idle, animated title at 30 Hz. Keep input, the active
+   // flight and streaming responsive even on a high refresh monitor.
+   const animate=state==='ready'&&!software&&!reduced&&ms-lastDraw>=32;
+   // Software rasterizers can take seconds to draw a city frame. Fill
+   // the resting menu's queue without drawing each partially built layer.
+   if(software&&state!=='play'&&streets.busy&&!renderOnce&&blending<0){
+    streets.process(false,dt);
+    if(!streets.busy){renderer.shadowMap.needsUpdate=true;renderOnce=true}
+   }
+   if(state==='play'||animate||(!software&&streets.busy)||blending>=0||renderOnce){
+    draw(dt);renderOnce=false;lastDraw=ms;
+   }
    if(upgrades.length&&!updating&&blending<0&&high)refine();
   }
   requestAnimationFrame(frame);
  }
- let renderOnce=true,lost=false;
+ let renderOnce=true,lost=false,lastDraw=0;
  renderer.domElement.addEventListener('webglcontextlost',e=>{
   e.preventDefault();lost=true;if(state==='play')pause();
   status('Graphics interrupted · restoring Toronto');$('loader').hidden=false;
@@ -312,7 +403,7 @@ async function boot(){
  window.addEventListener('resize',()=>renderOnce=true);
  document.addEventListener('click',()=>renderOnce=true);
  window.addEventListener('keydown',()=>renderOnce=true);
- if(location.hash==='#test')window.pto={pilot,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
+ if(location.hash==='#test')window.pto={pilot,games,atlas,renderer,streets,cam,draw,snap,control,climate,reflections,env,remaining:()=>upgrades.length+Number(updating||blending>=0),mode:()=>state};
  requestAnimationFrame(frame);
 }
 on('retry',()=>location.reload());
